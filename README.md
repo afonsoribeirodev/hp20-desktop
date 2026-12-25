@@ -37,13 +37,16 @@ Add `--demo` to use a simulated HP20, or `--demo-drop` for one that loses the co
 
 ## Building
 
-Needs the .NET 10 SDK or later.
+Needs the .NET 10 SDK or later and GNU Make.
 
 ```sh
-dotnet test tests/Hp20.Tests
-dotnet run --project src/Hp20.App -f net10.0                       # Linux
-dotnet run --project src/Hp20.App -f net10.0-windows10.0.19041.0   # Windows
+make                     # build into build/
+make check               # run the tests
+make run ARGS=--demo     # run it with a simulated HP20
+sudo make install        # install into /usr/local (Linux)
 ```
+
+`make help` lists the other targets. On Windows, run them from Git Bash or MSYS2.
 
 The first Windows build downloads the GTK runtime into `.gtk`.
 

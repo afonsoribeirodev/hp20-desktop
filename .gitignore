@@ -1,6 +1,7 @@
 bin/
 obj/
 .gtk/
+build/
 dist/
 .vs/
 *.user

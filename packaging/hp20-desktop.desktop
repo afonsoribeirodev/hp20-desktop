@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HP20 Desktop
+Comment=Control the ALIENTEK HP20 heating plate over Bluetooth
+Comment[pt]=Controla a placa de aquecimento ALIENTEK HP20 por Bluetooth
+Exec=hp20-desktop
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Utility;Electronics;
