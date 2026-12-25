@@ -46,3 +46,8 @@ dotnet run --project src/Hp20.App -f net10.0-windows10.0.19041.0   # Windows
 ```
 
 The first Windows build downloads the GTK runtime into `.gtk`.
+
+
+## Ai Usage
+
+This project was mainly developed by AI using the Android app as reference.
