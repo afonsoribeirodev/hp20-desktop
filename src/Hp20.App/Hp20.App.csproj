@@ -2,6 +2,8 @@
   <PropertyGroup>
     <!-- net10.0 is the Linux build (BlueZ), the other one is Windows (WinRT). -->
     <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
+    <!-- Lets Linux restore the project even though one of the targets is for Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>Exe</OutputType>
     <AssemblyName>hp20-desktop</AssemblyName>
     <RootNamespace>Hp20.App</RootNamespace>
