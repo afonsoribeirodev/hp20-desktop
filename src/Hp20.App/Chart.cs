@@ -1,46 +1,65 @@
-using Cairo;
-using Gtk;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Input;
+using Avalonia.Media;
 using Hp20.Core;
 
 namespace Hp20.App;
 
-/// <summary>Temperature, target and power over time, drawn with the colours of the GTK theme.</summary>
-internal sealed class Chart : DrawingArea
+/// <summary>Temperature, target and power over time, drawn with the text colour of the theme.</summary>
+public sealed class Chart : Control
 {
-    private static readonly Color Red = new(0.83, 0.19, 0.19);
-    private static readonly Color Blue = new(0.16, 0.51, 0.89);
+    private static readonly IBrush Red = new SolidColorBrush(Color.FromRgb(212, 48, 48)).ToImmutable();
+    private static readonly IBrush Blue = new SolidColorBrush(Color.FromRgb(41, 130, 227)).ToImmutable();
     private const int Left = 44, Right = 14, Top = 26, Bottom = 24;
 
     private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(5);
 
-    private readonly History _history;
     private double? _pointer;
+
+    public History History { get; set; } = new();
 
     public bool ShowPower { get; set; } = true;
 
     /// <summary>Visible time in seconds, or 0 for everything.</summary>
     public int VisibleSeconds { get; set; } = 300;
 
-    public Chart(History history)
+    protected override void OnPointerMoved(PointerEventArgs e)
     {
-        _history = history;
-        SetSizeRequest(420, 260);
-        AddEvents((int)(Gdk.EventMask.PointerMotionMask | Gdk.EventMask.LeaveNotifyMask));
-        MotionNotifyEvent += (_, e) => { _pointer = e.Event.X; QueueDraw(); };
-        LeaveNotifyEvent += (_, _) => { _pointer = null; QueueDraw(); };
+        base.OnPointerMoved(e);
+        _pointer = e.GetPosition(this).X;
+        InvalidateVisual();
     }
 
-    protected override bool OnDrawn(Context cr)
+    protected override void OnPointerExited(PointerEventArgs e)
     {
-        double width = AllocatedWidth, height = AllocatedHeight;
-        var fg = StyleContext.GetColor(StyleContext.State);
-        void Foreground(double alpha) => cr.SetSourceRGBA(fg.Red, fg.Green, fg.Blue, alpha);
+        base.OnPointerExited(e);
+        _pointer = null;
+        InvalidateVisual();
+    }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == TextElement.ForegroundProperty)
+            InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext dc)
+    {
+        double width = Bounds.Width, height = Bounds.Height;
         double plotW = width - Left - Right, plotH = height - Top - Bottom;
         if (plotW < 20 || plotH < 20)
-            return true;
+            return;
+        // Without something painted behind it, the pointer is only noticed over the lines.
+        dc.FillRectangle(Brushes.Transparent, new Rect(0, 0, width, height));
 
-        var all = _history.Samples;
+        var text = TextElement.GetForeground(this) ?? Brushes.Gray;
+        var grid = new Pen(Faded(text, 0.15));
+
+        var all = History.Samples;
         var end = all.Count > 0 ? all[^1].Time : DateTime.Now;
         var origin = all.Count > 0 ? all[0].Time : end;
         var span = VisibleSeconds > 0 ? VisibleSeconds : Math.Max((end - origin).TotalSeconds, 10);
@@ -59,107 +78,92 @@ internal sealed class Chart : DrawingArea
         double X(DateTime t) => Left + (t - begin).TotalSeconds / span * plotW;
         double Y(double v) => Top + plotH - v / max * plotH;
 
-        cr.LineWidth = 1;
-        cr.SelectFontFace("sans-serif", FontSlant.Normal, FontWeight.Normal);
-        cr.SetFontSize(11);
         for (var v = 0.0; v <= max + 0.1; v += step)
         {
-            Foreground(0.15);
-            Line(cr, Left, Math.Round(Y(v)) + 0.5, Left + plotW, Math.Round(Y(v)) + 0.5);
-            Foreground(0.8);
-            var label = v.ToString("0");
-            cr.MoveTo(Left - 6 - cr.TextExtents(label).Width, Y(v) + 4);
-            cr.ShowText(label);
+            var y = Math.Round(Y(v)) + 0.5;
+            dc.DrawLine(grid, new Point(Left, y), new Point(Left + plotW, y));
+            var label = Label(v.ToString("0"), 11, text);
+            dc.DrawText(label, new Point(Left - 6 - label.Width, y - label.Height / 2));
         }
         var timeStep = TimeStep(span / 6);
         var offset = (begin - origin).TotalSeconds;
         for (var t = Math.Ceiling(offset / timeStep) * timeStep; t <= offset + span; t += timeStep)
         {
             var x = Math.Round(Left + (t - offset) / span * plotW) + 0.5;
-            Foreground(0.15);
-            Line(cr, x, Top, x, Top + plotH);
-            Foreground(0.8);
-            var label = Clock(t);
-            cr.MoveTo(x - cr.TextExtents(label).Width / 2, Top + plotH + 16);
-            cr.ShowText(label);
+            dc.DrawLine(grid, new Point(x, Top), new Point(x, Top + plotH));
+            var label = Label(Clock(t), 11, text);
+            // The last label would otherwise be cut off at the edge.
+            dc.DrawText(label, new Point(Math.Min(x - label.Width / 2, width - label.Width), Top + plotH + 5));
         }
 
         // More points than pixels only slows drawing down.
         var stride = Math.Max(1, visible.Count / (int)plotW);
-        cr.SetDash([5, 4], 0);
-        Series(cr, visible, stride, Red, 1, s => s.Target, X, Y);
-        cr.SetDash([], 0);
-        Series(cr, visible, stride, Red, 2, s => s.Temperature, X, Y);
+        Series(dc, visible, stride, new Pen(Red, 1, new DashStyle([5, 4], 0)), s => s.Target, X, Y);
+        Series(dc, visible, stride, new Pen(Red, 2), s => s.Temperature, X, Y);
         if (ShowPower)
-            Series(cr, visible, stride, Blue, 1.5, s => s.Power, X, Y);
+            Series(dc, visible, stride, new Pen(Blue, 1.5), s => s.Power, X, Y);
 
-        if (visible.Count > 0)
+        if (visible.Count == 0)
+            return;
+        var sample = visible[^1];
+        if (_pointer is { } px && px >= Left && px <= Left + plotW)
         {
-            var sample = visible[^1];
-            if (_pointer is { } px && px >= Left && px <= Left + plotW)
-            {
-                var time = begin.AddSeconds((px - Left) / plotW * span);
-                sample = visible.MinBy(s => Math.Abs((s.Time - time).Ticks));
-                Foreground(0.5);
-                Line(cr, X(sample.Time), Top, X(sample.Time), Top + plotH);
-            }
-            Legend(cr, sample, Clock((sample.Time - origin).TotalSeconds), Foreground);
+            var time = begin.AddSeconds((px - Left) / plotW * span);
+            sample = visible.MinBy(s => Math.Abs((s.Time - time).Ticks));
+            dc.DrawLine(new Pen(Faded(text, 0.5)), new Point(X(sample.Time), Top), new Point(X(sample.Time), Top + plotH));
         }
-        return true;
+        Legend(dc, sample, Clock((sample.Time - origin).TotalSeconds), text);
     }
 
-    private void Legend(Context cr, Sample s, string clock, Action<double> foreground)
+    private void Legend(DrawingContext dc, Sample s, string clock, IBrush text)
     {
-        cr.SetFontSize(12);
         var x = (double)Left;
-        void Item(string text)
+        void Item(string value, IBrush brush)
         {
-            cr.MoveTo(x, Top - 10);
-            cr.ShowText(text);
-            x += cr.TextExtents(text).XAdvance + 16;
+            var label = Label(value, 12, brush);
+            dc.DrawText(label, new Point(x, Top - 6 - label.Height));
+            x += label.Width + 16;
         }
-        foreground(0.8);
-        Item(clock);
-        cr.SetSourceColor(Red);
-        Item($"{s.Temperature} {s.Unit}" + (s.Target is { } t ? $"  (→ {t} {s.Unit})" : ""));
+        Item(clock, text);
+        Item($"{s.Temperature} {s.Unit}" + (s.Target is { } t ? $"  (→ {t} {s.Unit})" : ""), Red);
         if (ShowPower)
-        {
-            cr.SetSourceColor(Blue);
-            Item($"{s.Power} W");
-        }
+            Item($"{s.Power} W", Blue);
     }
 
-    private static void Series(Context cr, List<Sample> samples, int stride, Color color, double width,
+    private static void Series(DrawingContext dc, List<Sample> samples, int stride, IPen pen,
         Func<Sample, int?> value, Func<DateTime, double> x, Func<double, double> y)
     {
-        cr.SetSourceColor(color);
-        cr.LineWidth = width;
-        var drawing = false;
-        for (var i = 0; i < samples.Count; i++)
+        var geometry = new StreamGeometry();
+        using (var line = geometry.Open())
         {
-            // Nothing is known about the time without a connection, so do not draw a line across it.
-            if (i > 0 && samples[i].Time - samples[i - 1].Time > MaxGap)
-                drawing = false;
-            if (drawing && i % stride != 0)
-                continue;
-            if (value(samples[i]) is not { } v)
+            var drawing = false;
+            for (var i = 0; i < samples.Count; i++)
             {
-                drawing = false;
-                continue;
+                // Nothing is known about the time without a connection, so do not draw a line across it.
+                var broken = i > 0 && samples[i].Time - samples[i - 1].Time > MaxGap || value(samples[i]) == null;
+                if (broken && drawing)
+                {
+                    line.EndFigure(false);
+                    drawing = false;
+                }
+                if (value(samples[i]) is not { } v || drawing && i % stride != 0)
+                    continue;
+                var point = new Point(x(samples[i].Time), y(v));
+                if (drawing) line.LineTo(point);
+                else line.BeginFigure(point, false);
+                drawing = true;
             }
-            if (drawing) cr.LineTo(x(samples[i].Time), y(v));
-            else cr.MoveTo(x(samples[i].Time), y(v));
-            drawing = true;
+            if (drawing)
+                line.EndFigure(false);
         }
-        cr.Stroke();
+        dc.DrawGeometry(null, pen, geometry);
     }
 
-    private static void Line(Context cr, double x1, double y1, double x2, double y2)
-    {
-        cr.MoveTo(x1, y1);
-        cr.LineTo(x2, y2);
-        cr.Stroke();
-    }
+    private FormattedText Label(string text, double size, IBrush brush) => new(text, CultureInfo.CurrentCulture,
+        FlowDirection.LeftToRight, new Typeface(TextElement.GetFontFamily(this)), size, brush);
+
+    private static IBrush Faded(IBrush brush, double opacity) =>
+        brush is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, opacity) : brush;
 
     private static string Clock(double seconds)
     {

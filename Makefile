@@ -34,7 +34,7 @@ endif
 APPDIR  := build/$(RID)/$(NAME)
 STAMP   := build/$(RID)/.built
 TARBALL := build/$(NAME)-$(VERSION)-$(RID).tar.gz
-SOURCES := Directory.Build.props $(wildcard src/*/*.cs src/*/*.csproj)
+SOURCES := Directory.Build.props $(wildcard src/*/*.cs src/*/*.axaml src/*/*.csproj)
 
 .DEFAULT_GOAL := all
 .PHONY: all check test run dist install uninstall clean distclean help
@@ -80,8 +80,7 @@ endif
 clean: ## Remove everything that was built
 	rm -rf build src/*/bin src/*/obj tests/*/bin tests/*/obj
 
-distclean: clean ## Also remove the GTK runtime downloaded on Windows
-	rm -rf .gtk
+distclean: clean ## Same as clean: nothing else is generated
 
 help: ## Show this list
 	@sed -n 's/^\([a-z]*\):[^#]*## \(.*\)/  \1|\2/p' Makefile | awk -F'|' '{ printf "%-13s %s\n", $$1, $$2 }'

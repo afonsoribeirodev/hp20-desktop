@@ -1,0 +1,15 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:Hp20.App"
+        x:Class="Hp20.App.Dialog"
+        Title="HP20 Desktop" Width="380" SizeToContent="Height" CanResize="False"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="12">
+    <TextBlock x:Name="Question" TextWrapping="Wrap" />
+    <TextBox x:Name="Answer" IsVisible="False" />
+    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+      <Button x:Name="Cancel" Content="{app:T 'Cancel', 'Cancelar'}" IsCancel="True" />
+      <Button x:Name="Accept" Content="OK" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

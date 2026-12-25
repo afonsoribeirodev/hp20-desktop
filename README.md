@@ -1,6 +1,6 @@
 # HP20 Desktop
 
-Desktop app for the ALIENTEK HP20 heating plate, over Bluetooth LE. Linux and Windows, written in C# with GTK# 3.
+Desktop app for the ALIENTEK HP20 heating plate, over Bluetooth LE. Linux and Windows, written in C# with Avalonia.
 
 The official app only exists for Android. This one talks to the plate with the same protocol, described in
 [docs/PROTOCOL.md](docs/PROTOCOL.md). It is unofficial and not affiliated with ALIENTEK.
@@ -24,14 +24,15 @@ it was. Use the button on the HP20, and never leave it heating unattended.
 
 Close the phone app first: the HP20 accepts one connection at a time.
 
-**Linux** needs GTK 3 and BlueZ (`sudo apt install libgtk-3-0 bluez` or your distribution's equivalent):
+**Linux** needs BlueZ and the basic X11 libraries, which desktop systems already have
+(`sudo apt install bluez libx11-6 libice6 libsm6 libfontconfig1` or your distribution's equivalent):
 
 ```sh
 tar xzf hp20-desktop-linux-x64.tar.gz
 ./hp20-desktop/hp20-desktop
 ```
 
-**Windows** 10 (2004) or later: extract the zip and run `hp20-desktop.exe`. GTK is included.
+**Windows** 10 (2004) or later: extract the zip and run `hp20-desktop.exe`.
 
 Add `--demo` to use a simulated HP20, or `--demo-drop` for one that loses the connection after 12 seconds.
 
@@ -48,7 +49,7 @@ sudo make install        # install into /usr/local (Linux)
 
 `make help` lists the other targets. On Windows, run them from Git Bash or MSYS2.
 
-The first Windows build downloads the GTK runtime into `.gtk`.
+The tests also drive the real window, without needing a screen. Set `HP20_SCREENSHOTS` to a folder to get pictures of it.
 
 
 ## Ai Usage
