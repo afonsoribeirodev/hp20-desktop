@@ -15,14 +15,18 @@ internal sealed class MainWindow : Window
     ];
 
     private readonly IBluetooth _bluetooth;
+    private readonly string _settingsPath;
+    private readonly AppSettings _saved;
     private readonly History _history = new();
+    private readonly TargetAlarm _alarm = new();
     private readonly Dictionary<string, DiscoveredDevice> _devices = [];
 
     private Hp20Client? _client;
     private CancellationTokenSource? _scan;
     private Status? _status;
     private bool _connecting;
-    private bool _paused;
+    // Connect without asking when the last HP20 shows up: at start and after losing it, not after a manual disconnect.
+    private bool _autoConnect = true;
 
     private readonly ComboBoxText _deviceList = new() { Hexpand = true };
     private readonly Button _scanButton = new(T("Scan", "Procurar"));
@@ -31,12 +35,14 @@ internal sealed class MainWindow : Window
 
     private readonly Label _temperature = new() { Xalign = 0.5f };
     private readonly Label _target = Value(), _power = Value(), _timer = Value(), _mode = Value(),
-        _supply = Value(), _voltage = Value(), _fan = Value(), _platform = Value();
+        _supply = Value(), _fan = Value(), _platform = Value();
     private readonly Button[] _presetButtons = [.. PresetNames.Select(n => new Button(n))];
     private readonly SpinButton _targetSpin = Spin(Limits.Temperature(false));
     private readonly Button _targetButton = new(T("Set", "Aplicar"));
     private readonly Chart _chart;
-    private readonly Button _pauseButton = new(T("Pause", "Pausar"));
+    private readonly InfoBar _alert = new() { ShowCloseButton = true, NoShowAll = true };
+    private readonly Label _alertText = new() { Xalign = 0, Wrap = true };
+    private readonly CheckButton _soundCheck = new(T("Warn at target", "Avisar no alvo")) { Active = true };
 
     private readonly Label[] _presetLabels = [.. PresetNames.Select(n => new Label(n) { Xalign = 0 })];
     private readonly SpinButton[] _presetSpins = [.. PresetNames.Select(_ => Spin(Limits.Temperature(false)))];
@@ -44,13 +50,16 @@ internal sealed class MainWindow : Window
     private readonly SpinButton[] _reflowTemperature = [.. StageNames.Select((_, i) => Spin(Limits.ReflowTemperature(i, false)))];
     private readonly SpinButton[] _reflowSeconds = [.. StageNames.Select((_, i) => Spin(Limits.ReflowSeconds(i)))];
     private readonly Label[] _units = [.. Enumerable.Range(0, 9).Select(_ => new Label("°C"))];
+    private readonly ComboBoxText _profileList = ComboBoxText.NewWithEntry();
     private readonly Entry _name = new() { MaxLength = Limits.NameLength, WidthChars = 10 };
     private readonly Label _version = new("-") { Xalign = 0, Selectable = true };
     private readonly Widget _settings;
 
-    public MainWindow(IBluetooth bluetooth) : base("HP20 Desktop")
+    public MainWindow(IBluetooth bluetooth, string settingsPath) : base("HP20 Desktop")
     {
         _bluetooth = bluetooth;
+        _settingsPath = settingsPath;
+        _saved = AppSettings.Load(settingsPath);
         _chart = new Chart(_history);
         SetDefaultSize(900, 560);
         DeleteEvent += async (_, e) =>
@@ -69,9 +78,17 @@ internal sealed class MainWindow : Window
 
         var root = new Box(Orientation.Vertical, 8) { BorderWidth = 8 };
         root.PackStart(BuildConnection(), false, false, 0);
+        root.PackStart(_alert, false, false, 0);
         root.PackStart(tabs, true, true, 0);
         root.PackStart(_message, false, false, 0);
         Add(root);
+
+        _alertText.Show();
+        ((Box)_alert.ContentArea).PackStart(_alertText, true, true, 0);
+        _alert.Respond += (_, _) => HideAlert();
+        // The fourth preset only exists in repair mode, so it stays hidden until then.
+        foreach (var widget in FourthPreset)
+            widget.NoShowAll = true;
 
         ShowStatus(null);
         UpdateConnection();
@@ -95,6 +112,7 @@ internal sealed class MainWindow : Window
         };
         _connectButton.Clicked += async (_, _) =>
         {
+            _autoConnect = false;
             if (_client != null) await DisconnectAsync(T("Disconnected.", "Ligação terminada."));
             else await ConnectAsync();
         };
@@ -109,7 +127,7 @@ internal sealed class MainWindow : Window
         (string, Label)[] rows =
         [
             (T("Target", "Alvo"), _target), (T("Heating power", "Potência"), _power), (T("Time", "Tempo"), _timer),
-            (T("Mode", "Modo"), _mode), (T("Supply", "Fonte"), _supply), (T("Input voltage", "Tensão"), _voltage),
+            (T("Mode", "Modo"), _mode), (T("Supply", "Fonte"), _supply),
             (T("Fan", "Ventoinha"), _fan), (T("Plate", "Placa"), _platform),
         ];
         for (var i = 0; i < rows.Length; i++)
@@ -123,7 +141,7 @@ internal sealed class MainWindow : Window
         {
             var index = i;
             _presetButtons[i].Clicked += async (_, _) => await SelectPresetAsync(index);
-            presets.Attach(_presetButtons[i], i % 2, i / 2, 1, 1);
+            presets.Attach(_presetButtons[i], i % 3, i / 3, i < 3 ? 1 : 3, 1);
         }
 
         var target = new Box(Orientation.Horizontal, 6) { BorderWidth = 8 };
@@ -143,9 +161,7 @@ internal sealed class MainWindow : Window
         side.PackStart(new Label(T("To turn the heater off, use the HP20 itself.",
             "Para desligar o aquecimento, usa o próprio HP20.")) { Xalign = 0, Wrap = true, MaxWidthChars = 30 }, false, false, 0);
 
-        var showTemperature = new CheckButton(T("Temperature", "Temperatura")) { Active = true };
-        var showPower = new CheckButton(T("Power", "Potência")) { Active = true };
-        showTemperature.Toggled += (_, _) => { _chart.ShowTemperature = showTemperature.Active; _chart.QueueDraw(); };
+        var showPower = new CheckButton(T("Show power", "Mostrar potência")) { Active = true };
         showPower.Toggled += (_, _) => { _chart.ShowPower = showPower.Active; _chart.QueueDraw(); };
 
         var window = new ComboBoxText();
@@ -154,20 +170,15 @@ internal sealed class MainWindow : Window
         window.ActiveId = _chart.VisibleSeconds.ToString();
         window.Changed += (_, _) => { _chart.VisibleSeconds = int.Parse(window.ActiveId); _chart.QueueDraw(); };
 
-        _pauseButton.Clicked += (_, _) =>
-        {
-            _paused = !_paused;
-            _pauseButton.Label = _paused ? T("Resume", "Continuar") : T("Pause", "Pausar");
-        };
         var clear = new Button(T("Clear", "Limpar"));
         clear.Clicked += (_, _) => { _history.Clear(); _chart.QueueDraw(); };
         var export = new Button(T("Export CSV…", "Exportar CSV…"));
         export.Clicked += (_, _) => ExportCsv();
 
         var tools = new Box(Orientation.Horizontal, 6);
-        foreach (var w in new Widget[] { showTemperature, showPower, window })
+        foreach (var w in new Widget[] { window, showPower, _soundCheck })
             tools.PackStart(w, false, false, 0);
-        foreach (var w in new Widget[] { export, clear, _pauseButton })
+        foreach (var w in new Widget[] { export, clear })
             tools.PackEnd(w, false, false, 0);
 
         var graph = new Box(Orientation.Vertical, 6);
@@ -213,6 +224,7 @@ internal sealed class MainWindow : Window
         buttons.PackStart(read, false, false, 0);
         buttons.PackStart(write, false, false, 0);
         reflow.Attach(buttons, 0, 5, 5, 1);
+        reflow.Attach(BuildProfiles(), 0, 6, 5, 1);
 
         var device = NewTable();
         var rename = new Button(T("Write", "Gravar"));
@@ -237,6 +249,78 @@ internal sealed class MainWindow : Window
         page.PackStart(right, false, false, 0);
         return page;
     }
+
+    private Box BuildProfiles()
+    {
+        var save = new Button(T("Save", "Guardar"));
+        var delete = new Button(T("Delete", "Apagar"));
+        _profileList.Changed += (_, _) =>
+        {
+            // Typing a new name also raises this event, but then nothing is selected.
+            if (_profileList.Active >= 0 && _status is { } status &&
+                _saved.Profiles.TryGetValue(_profileList.ActiveText, out var profile))
+            {
+                FillReflow(profile.In(status.Fahrenheit), status.Fahrenheit);
+                _message.Text = T("Profile loaded. Press Write to send it to the HP20.",
+                    "Perfil carregado. Carrega em Gravar para o enviar para o HP20.");
+            }
+        };
+        save.Clicked += (_, _) =>
+        {
+            var name = _profileList.Entry.Text.Trim();
+            if (name.Length == 0 || _status is not { } status)
+            {
+                _message.Text = T("Type a name for the profile first.", "Escreve primeiro um nome para o perfil.");
+                return;
+            }
+            if (_saved.Profiles.ContainsKey(name) && !Confirm(T($"Replace the profile \"{name}\"?", $"Substituir o perfil \"{name}\"?")))
+                return;
+            _saved.Profiles[name] = new SavedProfile(status.Fahrenheit, [.. ReflowFromTable().Stages]);
+            SaveSettings(T("Profile saved on this computer.", "Perfil guardado neste computador."));
+            RefreshProfiles(name);
+        };
+        delete.Clicked += (_, _) =>
+        {
+            var name = _profileList.Entry.Text.Trim();
+            if (!_saved.Profiles.ContainsKey(name) || !Confirm(T($"Delete the profile \"{name}\"?", $"Apagar o perfil \"{name}\"?")))
+                return;
+            _saved.Profiles.Remove(name);
+            SaveSettings(T("Profile deleted.", "Perfil apagado."));
+            RefreshProfiles("");
+        };
+        RefreshProfiles("");
+
+        var row = new Box(Orientation.Horizontal, 6);
+        row.PackStart(new Label(T("On this PC:", "Neste PC:")), false, false, 0);
+        row.PackStart(_profileList, true, true, 0);
+        row.PackStart(save, false, false, 0);
+        row.PackStart(delete, false, false, 0);
+        return row;
+    }
+
+    private void RefreshProfiles(string name)
+    {
+        _profileList.RemoveAll();
+        foreach (var known in _saved.Profiles.Keys)
+            _profileList.AppendText(known);
+        _profileList.Entry.Text = name;
+    }
+
+    private void SaveSettings(string done)
+    {
+        try
+        {
+            _saved.Save(_settingsPath);
+            if (done.Length > 0)
+                _message.Text = done;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _message.Text = T("Could not save the settings: ", "Não consegui guardar as definições: ") + e.Message;
+        }
+    }
+
+    private Widget[] FourthPreset => [_presetButtons[3], _presetLabels[3], _presetSpins[3], _units[3], _presetWrite[3]];
 
     private static Grid NewTable() => new() { RowSpacing = 6, ColumnSpacing = 8, BorderWidth = 8 };
 
@@ -289,6 +373,12 @@ internal sealed class MainWindow : Window
         if (_deviceList.Active < 0 || looksRight &&
             !_devices[_deviceList.ActiveId].Name.Contains("HP20", StringComparison.OrdinalIgnoreCase))
             _deviceList.ActiveId = device.Id;
+        if (_autoConnect && device.Id == _saved.LastDevice && _client == null && !_connecting)
+        {
+            _autoConnect = false;
+            _deviceList.ActiveId = device.Id;
+            _ = ConnectAsync();
+        }
     }
 
     private async Task ConnectAsync()
@@ -308,10 +398,17 @@ internal sealed class MainWindow : Window
             var opened = client;
             client.Disconnected += () => Application.Invoke(async (_, _) =>
             {
-                if (_client == opened)
-                    await DisconnectAsync(T("Connection lost.", "Perdeu-se a ligação."));
+                if (_client != opened)
+                    return;
+                AlertLost();
+                await DisconnectAsync(T("Connection lost.", "Perdeu-se a ligação."));
+                _autoConnect = true;
+                _ = ScanAsync();
             });
             _client = client;
+            HideAlert();
+            _saved.LastDevice = device.Id;
+            SaveSettings("");
             _message.Text = T("Connected to ", "Ligado a ") + device.Name + ".";
             _ = PollAsync(client);
         }
@@ -364,7 +461,10 @@ internal sealed class MainWindow : Window
                 if (_client != client)
                     return;
                 if (failures >= 3)
+                {
+                    HideAlert();
                     _message.Text = T("The HP20 is replying again.", "O HP20 voltou a responder.");
+                }
                 failures = 0;
 
                 var previous = _status;
@@ -388,6 +488,7 @@ internal sealed class MainWindow : Window
                 // Never leave an old temperature on screen as if it were current.
                 if (++failures == 3)
                 {
+                    AlertLost();
                     ShowStatus(null);
                     _message.Text = T("The HP20 is not replying: ", "O HP20 não responde: ") + Describe(e);
                 }
@@ -408,8 +509,7 @@ internal sealed class MainWindow : Window
         _target.Text = s is { HasTarget: true } ? $"{s.TargetTemperature} {s.Unit}" : "-";
         _power.Text = s == null ? "-" : $"{s.HeatingPower} W";
         _timer.Text = s?.Timer ?? "-";
-        _supply.Text = s == null ? "-" : $"{s.SupplyPower} W";
-        _voltage.Text = s == null ? "-" : $"{s.InputVoltage:0.0} V";
+        _supply.Text = s == null ? "-" : $"{s.SupplyPower} W, {s.InputVoltage:0.0} V";
         _fan.Text = s == null ? "-" : s.FanOn ? T("On", "Ligada") : T("Off", "Desligada");
         _platform.Text = s == null ? "-" : s.PlatformFault ? T("FAULT", "FALHA") : "OK";
         _mode.Text = s?.Mode switch
@@ -423,13 +523,13 @@ internal sealed class MainWindow : Window
             _ => "?",
         };
 
-        // The fourth preset only exists in repair mode.
+        foreach (var widget in FourthPreset)
+            widget.Visible = s?.Mode == Mode.Repair;
         var names = s?.Mode == Mode.Repair ? RepairNames : PresetNames;
         for (var i = 0; i < 4; i++)
         {
             _presetLabels[i].Text = names[i];
-            var available = s != null && (i < 3 || s.Mode == Mode.Repair);
-            _presetButtons[i].Sensitive = _presetWrite[i].Sensitive = _presetSpins[i].Sensitive = available;
+            _presetButtons[i].Sensitive = s != null;
         }
         _targetSpin.Sensitive = _targetButton.Sensitive = s is { HasPresets: true };
         _settings.Sensitive = s != null;
@@ -439,15 +539,49 @@ internal sealed class MainWindow : Window
 
         if (s == null)
         {
+            _alarm.Reset();
             foreach (var button in _presetButtons)
                 button.Label = PresetNames[Array.IndexOf(_presetButtons, button)];
             return;
         }
-        if (!_paused)
+        _history.Add(new Sample(DateTime.Now, s.Temperature, s.HasTarget ? s.TargetTemperature : null, s.HeatingPower, s.Unit));
+        _chart.QueueDraw();
+        if (_alarm.Update(s) && _soundCheck.Active)
+            Alert(MessageType.Info, T($"Target reached: {s.TargetTemperature} {s.Unit}.", $"Chegou à temperatura: {s.TargetTemperature} {s.Unit}."), 2);
+    }
+
+    // ---- Alerts ----
+
+    /// <summary>Losing sight of a plate that is still heating is worth more than a line at the bottom.</summary>
+    private void AlertLost()
+    {
+        if (_status is { HasTarget: true } s)
+            Alert(MessageType.Warning, T(
+                $"Contact lost while heating to {s.TargetTemperature} {s.Unit}. The plate may still be on: go and check it.",
+                $"Perdi o contacto com a placa a aquecer para {s.TargetTemperature} {s.Unit}. Pode continuar ligada: vai lá ver."), 5);
+    }
+
+    private void Alert(MessageType type, string text, int beeps)
+    {
+        _alert.MessageType = type;
+        _alertText.Text = text;
+        _alert.Show();
+        // Flashes in the taskbar when the window is in the background.
+        UrgencyHint = !IsActive;
+        Display.Beep();
+        GLib.Timeout.Add(400, () =>
         {
-            _history.Add(new Sample(DateTime.Now, s.Temperature, s.HasTarget ? s.TargetTemperature : null, s.HeatingPower, s.Unit));
-            _chart.QueueDraw();
-        }
+            if (--beeps <= 0)
+                return false;
+            Display.Beep();
+            return true;
+        });
+    }
+
+    private void HideAlert()
+    {
+        _alert.Hide();
+        UrgencyHint = false;
     }
 
     private async Task LoadPresetsAsync(Hp20Client client, Status status)
@@ -474,22 +608,30 @@ internal sealed class MainWindow : Window
     /// <summary>Fills in the reflow table. Returns a warning if the device holds values the table cannot show.</summary>
     private async Task<string?> LoadReflowAsync(Hp20Client client, Status status)
     {
-        var profile = await client.GetReflowAsync();
+        return FillReflow(await client.GetReflowAsync(), status.Fahrenheit)
+            ? T("The reflow profile in the HP20 has values outside the limits; the nearest ones are shown.",
+                "O perfil de refusão do HP20 tem valores fora dos limites; aparecem os mais próximos.")
+            : null;
+    }
+
+    /// <summary>Returns whether some value had to be moved into the allowed range.</summary>
+    private bool FillReflow(ReflowProfile profile, bool fahrenheit)
+    {
         var outside = false;
         for (var i = 0; i < 4; i++)
         {
             var (temperature, seconds) = profile.Stages[i];
-            var range = Limits.ReflowTemperature(i, status.Fahrenheit);
+            var range = Limits.ReflowTemperature(i, fahrenheit);
             outside |= !range.Contains(temperature) || !Limits.ReflowSeconds(i).Contains(seconds);
             _reflowTemperature[i].SetRange(range.Min, range.Max);
             _reflowTemperature[i].Value = temperature;
             _reflowSeconds[i].Value = seconds;
         }
-        return outside
-            ? T("The reflow profile in the HP20 has values outside the limits; the nearest ones are shown.",
-                "O perfil de refusão do HP20 tem valores fora dos limites; aparecem os mais próximos.")
-            : null;
+        return outside;
     }
+
+    private ReflowProfile ReflowFromTable() => ReflowProfile.FromStages([.. Enumerable.Range(0, 4)
+        .Select(i => new ReflowStage(_reflowTemperature[i].ValueAsInt, _reflowSeconds[i].ValueAsInt))]);
 
     // ---- Commands ----
 
@@ -533,8 +675,7 @@ internal sealed class MainWindow : Window
 
     private Task WriteReflowAsync() => SendAsync(async (client, status) =>
     {
-        var profile = ReflowProfile.FromStages([.. Enumerable.Range(0, 4)
-            .Select(i => new ReflowStage(_reflowTemperature[i].ValueAsInt, _reflowSeconds[i].ValueAsInt))]);
+        var profile = ReflowFromTable();
         await client.SetReflowAsync(profile, status.Fahrenheit);
         var stored = await client.GetReflowAsync();
         return stored == profile

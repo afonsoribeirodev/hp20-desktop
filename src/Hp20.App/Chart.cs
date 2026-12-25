@@ -11,10 +11,11 @@ internal sealed class Chart : DrawingArea
     private static readonly Color Blue = new(0.16, 0.51, 0.89);
     private const int Left = 44, Right = 14, Top = 26, Bottom = 24;
 
+    private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(5);
+
     private readonly History _history;
     private double? _pointer;
 
-    public bool ShowTemperature { get; set; } = true;
     public bool ShowPower { get; set; } = true;
 
     /// <summary>Visible time in seconds, or 0 for everything.</summary>
@@ -51,7 +52,7 @@ internal sealed class Chart : DrawingArea
 
         var max = 50.0;
         foreach (var s in visible)
-            max = Math.Max(max, Math.Max(ShowTemperature ? Math.Max(s.Temperature, s.Target ?? 0) : 0, ShowPower ? s.Power : 0));
+            max = Math.Max(max, Math.Max(Math.Max(s.Temperature, s.Target ?? 0), ShowPower ? s.Power : 0));
         var step = NiceStep(max * 1.05 / 5);
         max = Math.Ceiling(max * 1.05 / step) * step;
 
@@ -85,13 +86,10 @@ internal sealed class Chart : DrawingArea
 
         // More points than pixels only slows drawing down.
         var stride = Math.Max(1, visible.Count / (int)plotW);
-        if (ShowTemperature)
-        {
-            cr.SetDash([5, 4], 0);
-            Series(cr, visible, stride, Red, 1, s => s.Target, X, Y);
-            cr.SetDash([], 0);
-            Series(cr, visible, stride, Red, 2, s => s.Temperature, X, Y);
-        }
+        cr.SetDash([5, 4], 0);
+        Series(cr, visible, stride, Red, 1, s => s.Target, X, Y);
+        cr.SetDash([], 0);
+        Series(cr, visible, stride, Red, 2, s => s.Temperature, X, Y);
         if (ShowPower)
             Series(cr, visible, stride, Blue, 1.5, s => s.Power, X, Y);
 
@@ -122,11 +120,8 @@ internal sealed class Chart : DrawingArea
         }
         foreground(0.8);
         Item(clock);
-        if (ShowTemperature)
-        {
-            cr.SetSourceColor(Red);
-            Item($"{s.Temperature} {s.Unit}" + (s.Target is { } t ? $"  (→ {t} {s.Unit})" : ""));
-        }
+        cr.SetSourceColor(Red);
+        Item($"{s.Temperature} {s.Unit}" + (s.Target is { } t ? $"  (→ {t} {s.Unit})" : ""));
         if (ShowPower)
         {
             cr.SetSourceColor(Blue);
@@ -140,8 +135,13 @@ internal sealed class Chart : DrawingArea
         cr.SetSourceColor(color);
         cr.LineWidth = width;
         var drawing = false;
-        for (var i = 0; i < samples.Count; i += stride)
+        for (var i = 0; i < samples.Count; i++)
         {
+            // Nothing is known about the time without a connection, so do not draw a line across it.
+            if (i > 0 && samples[i].Time - samples[i - 1].Time > MaxGap)
+                drawing = false;
+            if (drawing && i % stride != 0)
+                continue;
             if (value(samples[i]) is not { } v)
             {
                 drawing = false;

@@ -6,15 +6,35 @@ namespace Hp20.Core;
 /// <summary>A pretend HP20 that speaks the real protocol, for development without the hardware.</summary>
 public sealed class SimulatedBluetooth : IBluetooth
 {
+    /// <summary>Cuts the connection after this time, to try out what the app does then.</summary>
+    public TimeSpan? DropAfter { get; init; }
+
+    private bool _dropped;
+
     public async Task ScanAsync(Action<DiscoveredDevice> found, CancellationToken cancel)
     {
-        found(new DiscoveredDevice("simulator", "HP20 (simulator)", -50));
-        try { await Task.Delay(System.Threading.Timeout.Infinite, cancel); }
+        try
+        {
+            // After a cut, stay out of range for a while.
+            if (_dropped)
+                await Task.Delay(8000, cancel);
+            found(new DiscoveredDevice("simulator", "HP20 (simulator)", -50));
+            await Task.Delay(System.Threading.Timeout.Infinite, cancel);
+        }
         catch (OperationCanceledException) { }
     }
 
-    public Task<ITransport> ConnectAsync(DiscoveredDevice device, CancellationToken cancel) =>
-        Task.FromResult<ITransport>(new SimulatedHp20());
+    public Task<ITransport> ConnectAsync(DiscoveredDevice device, CancellationToken cancel)
+    {
+        var simulated = new SimulatedHp20();
+        if (DropAfter is { } delay)
+            _ = Task.Delay(delay, CancellationToken.None).ContinueWith(_ =>
+            {
+                _dropped = true;
+                simulated.Drop();
+            }, TaskScheduler.Default);
+        return Task.FromResult<ITransport>(simulated);
+    }
 }
 
 public sealed class SimulatedHp20 : ITransport

@@ -13,6 +13,9 @@ The official app only exists for Android. This one talks to the plate with the s
 - Chart of temperature and power, with CSV export
 - Select presets and change the current target
 - Edit the preset temperatures, the reflow profile and the Bluetooth name
+- Keep named reflow profiles on the computer
+- Warning with sound when the target is reached, or when contact is lost while heating
+- Connects by itself to the last HP20 used
 
 **It cannot turn the heater off.** The protocol has no known command for that, and closing the app leaves the plate as
 it was. Use the button on the HP20, and never leave it heating unattended.
@@ -30,7 +33,7 @@ tar xzf hp20-desktop-linux-x64.tar.gz
 
 **Windows** 10 (2004) or later: extract the zip and run `hp20-desktop.exe`. GTK is included.
 
-Add `--demo` to use a simulated HP20.
+Add `--demo` to use a simulated HP20, or `--demo-drop` for one that loses the connection after 12 seconds.
 
 ## Building
 

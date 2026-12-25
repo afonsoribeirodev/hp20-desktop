@@ -22,14 +22,19 @@ internal static class Program
             e.ExitApplication = false;
         };
 
-        IBluetooth bluetooth = args.Contains("--demo")
-            ? new SimulatedBluetooth()
+        // --demo-drop also loses the connection after 12 seconds.
+        var drop = args.Contains("--demo-drop");
+        var demo = drop || args.Contains("--demo");
+        IBluetooth bluetooth = demo
+            ? new SimulatedBluetooth { DropAfter = drop ? TimeSpan.FromSeconds(12) : null }
 #if WINDOWS_BLE
             : new WindowsBluetooth();
 #else
             : new BlueZBluetooth();
 #endif
-        new MainWindow(bluetooth).ShowAll();
+        new MainWindow(bluetooth, Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "hp20-desktop", demo ? "settings-demo.json" : "settings.json")).ShowAll();
         Gtk.Application.Run();
     }
 }
