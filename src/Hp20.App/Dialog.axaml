@@ -6,7 +6,6 @@
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
   <StackPanel Margin="16" Spacing="12">
     <TextBlock x:Name="Question" TextWrapping="Wrap" />
-    <TextBox x:Name="Answer" IsVisible="False" />
     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
       <Button x:Name="Cancel" Content="{app:T 'Cancel', 'Cancelar'}" IsCancel="True" />
       <Button x:Name="Accept" Content="OK" IsDefault="True" />

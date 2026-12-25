@@ -27,28 +27,4 @@ public class ComfortTests
         Assert.False(alarm.Update(At(25, 150, Mode.Reflow)));
         Assert.False(alarm.Update(At(150, 150, Mode.Reflow)));
     }
-
-    [Fact]
-    public void Settings_survive_a_round_trip_and_convert_units()
-    {
-        var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "sub", "settings.json");
-        var settings = new AppSettings { LastDevice = "x" };
-        settings.Profiles["Paste A"] = new(false, [new(150, 90), new(200, 90), new(245, 60), new(50, 300)]);
-        settings.Save(path);
-        var loaded = AppSettings.Load(path);
-        Assert.Equal("x", loaded.LastDevice);
-        Assert.Equal(new ReflowProfile(new(302, 90), new(392, 90), new(473, 60), new(122, 300)),
-            loaded.Profiles["Paste A"].In(true));
-    }
-
-    [Theory]
-    [InlineData("{ broken")]
-    [InlineData("""{ "Profiles": { "a": { "Stages": [] } } }""")]
-    public void Damaged_settings_are_set_aside(string content)
-    {
-        var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "settings.json");
-        File.WriteAllText(path, content);
-        Assert.Empty(AppSettings.Load(path).Profiles);
-        Assert.Equal(content, File.ReadAllText(path + ".bad"));
-    }
 }

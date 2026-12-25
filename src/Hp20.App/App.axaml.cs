@@ -31,9 +31,7 @@ public sealed class App : Application
 #else
                 : new BlueZBluetooth();
 #endif
-            desktop.MainWindow = new MainWindow(bluetooth, Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "hp20-desktop", demo ? "settings-demo.json" : "settings.json"));
+            desktop.MainWindow = new MainWindow(bluetooth);
         }
         base.OnFrameworkInitializationCompleted();
     }

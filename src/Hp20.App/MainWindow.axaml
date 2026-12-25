@@ -77,10 +77,7 @@
                 <CheckBox x:Name="ShowPower" Content="{app:T 'Show power', 'Mostrar potência'}" IsChecked="True" />
                 <CheckBox x:Name="WarnAtTarget" Content="{app:T 'Warn at target', 'Avisar no alvo'}" IsChecked="True" />
               </StackPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
-                <Button x:Name="ClearChart" Content="{app:T 'Clear', 'Limpar'}" />
-                <Button x:Name="ExportCsv" Content="{app:T 'Export CSV…', 'Exportar CSV…'}" />
-              </StackPanel>
+              <Button x:Name="ClearChart" DockPanel.Dock="Right" Content="{app:T 'Clear', 'Limpar'}" />
             </DockPanel>
             <app:Chart x:Name="Chart" />
           </DockPanel>
@@ -152,12 +149,6 @@
                   <Button x:Name="ReadReflow" Content="{app:T 'Read', 'Ler'}" />
                   <Button x:Name="WriteReflow" Content="{app:T 'Write', 'Gravar'}" />
                 </StackPanel>
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-                  <TextBlock Text="{app:T 'On this PC:', 'Neste PC:'}" />
-                  <ComboBox x:Name="ProfileList" Grid.Column="1" HorizontalAlignment="Stretch" />
-                  <Button x:Name="SaveProfile" Grid.Column="2" Content="{app:T 'Save as…', 'Guardar como…'}" />
-                  <Button x:Name="DeleteProfile" Grid.Column="3" Content="{app:T 'Delete', 'Apagar'}" />
-                </Grid>
               </StackPanel>
             </HeaderedContentControl>
           </StackPanel>

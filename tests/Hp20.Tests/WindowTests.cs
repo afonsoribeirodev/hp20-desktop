@@ -10,21 +10,16 @@ using Xunit;
 namespace Hp20.Tests;
 
 /// <summary>Uses the real window, without a screen, against the simulated HP20.</summary>
-public sealed class WindowTests : IDisposable
+public sealed class WindowTests
 {
     private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(WindowTests));
-
-    private readonly string _folder = Directory.CreateTempSubdirectory("hp20-").FullName;
-    private string SettingsPath => Path.Combine(_folder, "settings.json");
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App.App>()
         .UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 
-    public void Dispose() => Directory.Delete(_folder, true);
-
     private Task Run(Func<MainWindow, Task> test, IBluetooth? bluetooth = null) => Session.Dispatch(async () =>
     {
-        var window = new MainWindow(bluetooth ?? new SimulatedBluetooth(), SettingsPath);
+        var window = new MainWindow(bluetooth ?? new SimulatedBluetooth());
         window.Show();
         await Until(() => window.DeviceList.SelectedItem != null);
         Click(window.ConnectButton);
@@ -48,12 +43,6 @@ public sealed class WindowTests : IDisposable
             Assert.True(DateTime.Now < end, "timed out");
             await Task.Delay(30);
         }
-    }
-
-    private static async Task<Dialog> NextDialog(Window window)
-    {
-        await Until(() => window.OwnedWindows.Count > 0);
-        return (Dialog)window.OwnedWindows[0];
     }
 
     /// <summary>Set HP20_SCREENSHOTS to a folder to look at the window.</summary>
@@ -116,34 +105,6 @@ public sealed class WindowTests : IDisposable
         window.DeviceName.Text = "Plate";
         Click(window.WriteName);
         await Until(() => window.Message.Text != before);
-    });
-
-    [Fact]
-    public Task Saved_profiles_can_be_loaded_and_deleted() => Run(async window =>
-    {
-        ShowSettings(window);
-        window.SoakTemperature.Value = 172;
-        Click(window.SaveProfile);
-        var dialog = await NextDialog(window);
-        dialog.Answer.Text = " Leaded ";
-        Capture(dialog, "dialog");
-        Click(dialog.Accept);
-        await Until(() => window.ProfileList.SelectedItem as string == "Leaded");
-        Assert.Equal(172, AppSettings.Load(SettingsPath).Profiles["Leaded"].Stages[1].Temperature);
-
-        window.SoakTemperature.Value = 160;
-        window.ProfileList.SelectedItem = null;
-        window.ProfileList.SelectedItem = "Leaded";
-        Assert.Equal(172, window.SoakTemperature.Value);
-
-        Click(window.DeleteProfile);
-        Click((await NextDialog(window)).Cancel);
-        await Until(() => window.OwnedWindows.Count == 0);
-        Assert.NotEmpty(AppSettings.Load(SettingsPath).Profiles);
-        Click(window.DeleteProfile);
-        Click((await NextDialog(window)).Accept);
-        await Until(() => window.ProfileList.ItemCount == 0);
-        Assert.Empty(AppSettings.Load(SettingsPath).Profiles);
     });
 
     [Fact]

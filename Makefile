@@ -1,86 +1,47 @@
-# HP20 Desktop. Run "make help" for the list of targets.
+PREFIX ?= /usr/local
 
-DOTNET  ?= dotnet
-INSTALL ?= install
-CONFIG  ?= Release
-ARGS    ?=
-
-PREFIX  ?= /usr/local
-BINDIR  ?= $(PREFIX)/bin
-LIBDIR  ?= $(PREFIX)/lib
-DATADIR ?= $(PREFIX)/share
-DESTDIR ?=
-
-NAME    := hp20-desktop
-VERSION := $(shell sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
-
-# Windows only works from a shell such as Git Bash or MSYS2.
 ifeq ($(OS),Windows_NT)
-RID       ?= win-x64
-else ifneq (,$(filter aarch64 arm64,$(shell uname -m)))
-RID       ?= linux-arm64
+RID ?= win-x64
 else
-RID       ?= linux-x64
+RID ?= linux-x64
 endif
 
-ifneq (,$(findstring win,$(RID)))
-FRAMEWORK := net10.0-windows10.0.19041.0
-EXE       := .exe
+ifeq ($(RID),win-x64)
+FRAMEWORK = net10.0-windows10.0.19041.0
 else
-FRAMEWORK := net10.0
-EXE       :=
+FRAMEWORK = net10.0
 endif
 
-APPDIR  := build/$(RID)/$(NAME)
-STAMP   := build/$(RID)/.built
-TARBALL := build/$(NAME)-$(VERSION)-$(RID).tar.gz
-SOURCES := Directory.Build.props $(wildcard src/*/*.cs src/*/*.axaml src/*/*.csproj)
+OUT = build/$(RID)/hp20-desktop
+APPDIR = $(DESTDIR)$(PREFIX)/lib/hp20-desktop
+BINDIR = $(DESTDIR)$(PREFIX)/bin
+MENUDIR = $(DESTDIR)$(PREFIX)/share/applications
 
-.DEFAULT_GOAL := all
-.PHONY: all check test run dist install uninstall clean distclean help
+all:
+	dotnet publish src/Hp20.App -c Release -f $(FRAMEWORK) -r $(RID) --self-contained -o $(OUT)
 
-all: $(STAMP) ## Build the program into build/ (default)
+run: all
+	./$(OUT)/hp20-desktop $(ARGS)
 
-# "make install" only builds when a source file changed, so it can run under sudo after "make".
-$(STAMP): $(SOURCES)
+check:
+	dotnet test tests/Hp20.Tests
+
+# run make first
+install:
+	install -d $(APPDIR) $(BINDIR) $(MENUDIR)
+	install -m 644 $(OUT)/* $(APPDIR)
+	chmod 755 $(APPDIR)/hp20-desktop
+	ln -sf $(PREFIX)/lib/hp20-desktop/hp20-desktop $(BINDIR)/hp20-desktop
+	install -m 644 packaging/hp20-desktop.desktop $(MENUDIR)
+
+uninstall:
 	rm -rf $(APPDIR)
-	$(DOTNET) publish src/Hp20.App -f $(FRAMEWORK) -r $(RID) --self-contained -c $(CONFIG) -o $(APPDIR)
-	touch $@
+	rm -f $(BINDIR)/hp20-desktop $(MENUDIR)/hp20-desktop.desktop
 
-check: ## Run the tests
-	$(DOTNET) test tests/Hp20.Tests
+dist: all
+	tar czf build/hp20-desktop-$(RID).tar.gz -C build/$(RID) hp20-desktop
 
-test: check ## Same as check
-
-run: $(STAMP) ## Run the program; make run ARGS=--demo uses a simulated HP20
-	./$(APPDIR)/$(NAME)$(EXE) $(ARGS)
-
-dist: $(TARBALL) ## Make a .tar.gz package in build/
-
-$(TARBALL): $(STAMP)
-	tar -czf $@ -C build/$(RID) $(NAME)
-
-ifeq ($(EXE),)
-install: $(STAMP) ## Install into PREFIX (/usr/local); DESTDIR is supported
-	rm -rf "$(DESTDIR)$(LIBDIR)/$(NAME)"
-	$(INSTALL) -d "$(DESTDIR)$(LIBDIR)/$(NAME)" "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(DATADIR)/applications"
-	$(INSTALL) -m 644 $(APPDIR)/* "$(DESTDIR)$(LIBDIR)/$(NAME)"
-	chmod 755 "$(DESTDIR)$(LIBDIR)/$(NAME)/$(NAME)"
-	ln -sf "$(LIBDIR)/$(NAME)/$(NAME)" "$(DESTDIR)$(BINDIR)/$(NAME)"
-	$(INSTALL) -m 644 packaging/$(NAME).desktop "$(DESTDIR)$(DATADIR)/applications/$(NAME).desktop"
-
-uninstall: ## Remove what install put in PREFIX
-	rm -rf "$(DESTDIR)$(LIBDIR)/$(NAME)"
-	rm -f "$(DESTDIR)$(BINDIR)/$(NAME)" "$(DESTDIR)$(DATADIR)/applications/$(NAME).desktop"
-else
-install uninstall:
-	@echo "make $@ is only for Linux. On Windows, run $(APPDIR)/$(NAME)$(EXE)." >&2; exit 1
-endif
-
-clean: ## Remove everything that was built
+clean:
 	rm -rf build src/*/bin src/*/obj tests/*/bin tests/*/obj
 
-distclean: clean ## Same as clean: nothing else is generated
-
-help: ## Show this list
-	@sed -n 's/^\([a-z]*\):[^#]*## \(.*\)/  \1|\2/p' Makefile | awk -F'|' '{ printf "%-13s %s\n", $$1, $$2 }'
+.PHONY: all run check install uninstall dist clean

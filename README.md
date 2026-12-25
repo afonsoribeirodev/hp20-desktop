@@ -10,12 +10,11 @@ The official app only exists for Android. This one talks to the plate with the s
 ## What it does
 
 - Live temperature, target, power, timer, input voltage, fan and plate status
-- Chart of temperature and power, with CSV export
+- Chart of temperature and power
 - Select presets and change the current target
 - Edit the preset temperatures, the reflow profile and the Bluetooth name
-- Keep named reflow profiles on the computer
 - Warning with sound when the target is reached, or when contact is lost while heating
-- Connects by itself to the last HP20 used
+- Connects again by itself if the connection is lost
 
 **It cannot turn the heater off.** The protocol has no known command for that, and closing the app leaves the plate as
 it was. Use the button on the HP20, and never leave it heating unattended.
@@ -47,7 +46,7 @@ make run ARGS=--demo     # run it with a simulated HP20
 sudo make install        # install into /usr/local (Linux)
 ```
 
-`make help` lists the other targets. On Windows, run them from Git Bash or MSYS2.
+On Windows, run make from Git Bash or MSYS2.
 
 The tests also drive the real window, without needing a screen. Set `HP20_SCREENSHOTS` to a folder to get pictures of it.
 

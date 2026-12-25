@@ -1,8 +1,6 @@
 using System.Collections.ObjectModel;
-using System.Text;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Hp20.Core;
 using static Hp20.App.Text;
@@ -28,8 +26,6 @@ public sealed partial class MainWindow : Window
     }
 
     private readonly IBluetooth _bluetooth;
-    private readonly string _settingsPath;
-    private readonly AppSettings _saved;
     private readonly History _history = new();
     private readonly TargetAlarm _alarm = new();
     private readonly ObservableCollection<DeviceItem> _devices = [];
@@ -43,19 +39,15 @@ public sealed partial class MainWindow : Window
     private Status? _status;
     private bool _connecting;
     private bool _closing;
-    // Connect without asking when the last HP20 shows up: at start and after losing it, not after a manual disconnect.
-    private bool _autoConnect = true;
-    // Set while the list of profiles is being rebuilt, when a selection is not the user's.
-    private bool _refreshingProfiles;
+    // The HP20 whose connection was lost, to connect again as soon as it shows up.
+    private string? _lostDevice;
 
     // Only for the XAML designer.
-    public MainWindow() : this(new SimulatedBluetooth(), Path.Combine(Path.GetTempPath(), "hp20-designer.json")) { }
+    public MainWindow() : this(new SimulatedBluetooth()) { }
 
-    public MainWindow(IBluetooth bluetooth, string settingsPath)
+    public MainWindow(IBluetooth bluetooth)
     {
         _bluetooth = bluetooth;
-        _settingsPath = settingsPath;
-        _saved = AppSettings.Load(settingsPath);
         InitializeComponent();
 
         _presetButtons = [Preset1, Preset2, Preset3, Preset4];
@@ -77,7 +69,6 @@ public sealed partial class MainWindow : Window
         }
 
         ConnectEvents();
-        RefreshProfiles(null);
         ShowStatus(null);
         UpdateConnection();
         Opened += (_, _) => _ = ScanAsync();
@@ -93,7 +84,7 @@ public sealed partial class MainWindow : Window
         };
         ConnectButton.Click += async (_, _) =>
         {
-            _autoConnect = false;
+            _lostDevice = null;
             if (_client != null) await DisconnectAsync(T("Disconnected.", "Ligação terminada."));
             else await ConnectAsync();
         };
@@ -119,9 +110,6 @@ public sealed partial class MainWindow : Window
         ReadReflow.Click += async (_, _) => await SendAsync(async (client, status) =>
             await LoadReflowAsync(client, status) ?? T("Reflow profile read.", "Perfil de refusão lido."));
         WriteReflow.Click += async (_, _) => await WriteReflowAsync();
-        ProfileList.SelectionChanged += (_, _) => LoadProfile();
-        SaveProfile.Click += async (_, _) => await SaveProfileAsync();
-        DeleteProfile.Click += async (_, _) => await DeleteProfileAsync();
 
         TimeWindowItem[] windows = [new(60, "1 min"), new(300, "5 min"), new(900, "15 min"), new(0, T("All", "Tudo"))];
         TimeWindow.ItemsSource = windows;
@@ -138,7 +126,6 @@ public sealed partial class MainWindow : Window
             Chart.InvalidateVisual();
         };
         ClearChart.Click += (_, _) => { _history.Clear(); Chart.InvalidateVisual(); };
-        ExportCsv.Click += async (_, _) => await ExportCsvAsync();
     }
 
     protected override async void OnClosing(WindowClosingEventArgs e)
@@ -163,74 +150,6 @@ public sealed partial class MainWindow : Window
     private static int Read(NumericUpDown box) => box.Value is { } value
         ? (int)Math.Round(value)
         : throw new Hp20Exception(T("there is an empty value.", "há um valor por preencher."));
-
-    // ---- Profiles on this computer ----
-
-    private void LoadProfile()
-    {
-        DeleteProfile.IsEnabled = ProfileList.SelectedItem != null;
-        if (_refreshingProfiles || _status is not { } status || ProfileList.SelectedItem is not string name)
-            return;
-        FillReflow(_saved.Profiles[name].In(status.Fahrenheit), status.Fahrenheit);
-        Message.Text = T("Profile loaded. Press Write to send it to the HP20.",
-            "Perfil carregado. Carrega em Gravar para o enviar para o HP20.");
-    }
-
-    private async Task SaveProfileAsync()
-    {
-        if (_status is not { } status)
-            return;
-        SavedProfile profile;
-        try
-        {
-            profile = new SavedProfile(status.Fahrenheit, [.. ReflowFromTable().Stages]);
-        }
-        catch (Hp20Exception e)
-        {
-            Message.Text = T("Failed: ", "Falhou: ") + e.Message;
-            return;
-        }
-        var name = await Dialog.AskAsync(this, T("Name of the profile:", "Nome do perfil:"), ProfileList.SelectedItem as string ?? "");
-        if (name == null || _saved.Profiles.ContainsKey(name) &&
-            !await Dialog.ConfirmAsync(this, T($"Replace the profile \"{name}\"?", $"Substituir o perfil \"{name}\"?")))
-            return;
-        _saved.Profiles[name] = profile;
-        SaveSettings(T("Profile saved on this computer.", "Perfil guardado neste computador."));
-        RefreshProfiles(name);
-    }
-
-    private async Task DeleteProfileAsync()
-    {
-        if (ProfileList.SelectedItem is not string name ||
-            !await Dialog.ConfirmAsync(this, T($"Delete the profile \"{name}\"?", $"Apagar o perfil \"{name}\"?")))
-            return;
-        _saved.Profiles.Remove(name);
-        SaveSettings(T("Profile deleted.", "Perfil apagado."));
-        RefreshProfiles(null);
-    }
-
-    private void RefreshProfiles(string? selected)
-    {
-        _refreshingProfiles = true;
-        ProfileList.ItemsSource = _saved.Profiles.Keys.ToList();
-        ProfileList.SelectedItem = selected;
-        _refreshingProfiles = false;
-        DeleteProfile.IsEnabled = selected != null;
-    }
-
-    private void SaveSettings(string done)
-    {
-        try
-        {
-            _saved.Save(_settingsPath);
-            if (done.Length > 0)
-                Message.Text = done;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Message.Text = T("Could not save the settings: ", "Não consegui guardar as definições: ") + e.Message;
-        }
-    }
 
     // ---- Connection ----
 
@@ -268,9 +187,9 @@ public sealed partial class MainWindow : Window
         _devices.Add(item);
         if (DeviceList.SelectedItem is not DeviceItem selected || item.LooksRight && !selected.LooksRight)
             DeviceList.SelectedItem = item;
-        if (_autoConnect && device.Id == _saved.LastDevice && _client == null && !_connecting)
+        if (device.Id == _lostDevice && _client == null && !_connecting)
         {
-            _autoConnect = false;
+            _lostDevice = null;
             DeviceList.SelectedItem = item;
             _ = ConnectAsync();
         }
@@ -297,13 +216,11 @@ public sealed partial class MainWindow : Window
                     return;
                 AlertLost();
                 await DisconnectAsync(T("Connection lost.", "Perdeu-se a ligação."));
-                _autoConnect = true;
+                _lostDevice = device.Id;
                 _ = ScanAsync();
             });
             _client = client;
             HideAlert();
-            _saved.LastDevice = device.Id;
-            SaveSettings("");
             Message.Text = T("Connected to ", "Ligado a ") + device.Name + ".";
             _ = PollAsync(client);
         }
@@ -565,38 +482,6 @@ public sealed partial class MainWindow : Window
             : T("The HP20 did not keep the whole profile. Press Read to see it.",
                 "O HP20 não guardou o perfil todo. Carrega em Ler para ver.");
     });
-
-    private async Task ExportCsvAsync()
-    {
-        if (_history.Samples.Count == 0)
-        {
-            Message.Text = T("There is nothing to export yet.", "Ainda não há nada para exportar.");
-            return;
-        }
-        // Take the data now: the chart keeps recording while the dialog is open.
-        var csv = _history.ToCsv();
-        try
-        {
-            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = T("Export CSV", "Exportar CSV"),
-                SuggestedFileName = $"hp20-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
-                DefaultExtension = "csv",
-                ShowOverwritePrompt = true,
-                FileTypeChoices = [new FilePickerFileType("CSV") { Patterns = ["*.csv"] }],
-            });
-            if (file == null)
-                return;
-            await using (var stream = await file.OpenWriteAsync())
-            await using (var writer = new StreamWriter(stream, new UTF8Encoding(true)))
-                await writer.WriteAsync(csv);
-            Message.Text = T("Saved to ", "Guardado em ") + (file.TryGetLocalPath() ?? file.Name);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Message.Text = T("Could not save: ", "Não consegui guardar: ") + e.Message;
-        }
-    }
 
     private static string Describe(Exception e) => e is TimeoutException or OperationCanceledException
         ? T("no reply in time.", "não respondeu a tempo.") : e.Message;

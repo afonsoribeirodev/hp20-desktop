@@ -1,11 +1,8 @@
-using System.Globalization;
-using System.Text;
-
 namespace Hp20.Core;
 
 public readonly record struct Sample(DateTime Time, int Temperature, int? Target, int Power, string Unit);
 
-/// <summary>Recorded samples for the chart and the CSV export.</summary>
+/// <summary>Recorded samples for the chart.</summary>
 public sealed class History
 {
     // About 14 hours at two samples per second.
@@ -25,13 +22,4 @@ public sealed class History
     }
 
     public void Clear() => _samples.Clear();
-
-    public string ToCsv()
-    {
-        var csv = new StringBuilder("time,elapsed_s,temperature,target,unit,power_w\n");
-        foreach (var s in _samples)
-            csv.Append(CultureInfo.InvariantCulture,
-                $"{s.Time:yyyy-MM-dd HH:mm:ss.fff},{(s.Time - _samples[0].Time).TotalSeconds:0.000},{s.Temperature},{s.Target},{s.Unit},{s.Power}\n");
-        return csv.ToString();
-    }
 }
