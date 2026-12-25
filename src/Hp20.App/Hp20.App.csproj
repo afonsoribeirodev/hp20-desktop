@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- net10.0 is the Linux build (BlueZ), the other one is Windows (WinRT). -->
+    <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>hp20-desktop</AssemblyName>
+    <RootNamespace>Hp20.App</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- GtkSharp downloads the GTK runtime here on Windows; it is then shipped next to the program. -->
+    <GtkDir>$(MSBuildThisFileDirectory)../../.gtk</GtkDir>
+    <SkipGtkInstall>True</SkipGtkInstall>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(TargetFramework.Contains('windows'))">
+    <OutputType>WinExe</OutputType>
+    <SkipGtkInstall>False</SkipGtkInstall>
+    <DefineConstants>$(DefineConstants);WINDOWS_BLE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="GtkSharp" Version="3.24.24.95" />
+    <ProjectReference Include="../Hp20.Core/Hp20.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="!$(TargetFramework.Contains('windows'))">
+    <PackageReference Include="Tmds.DBus" Version="0.95.2" />
+    <Compile Remove="WindowsBluetooth.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework.Contains('windows'))">
+    <Compile Remove="BlueZBluetooth.cs" />
+  </ItemGroup>
+  <!--
+    GTK goes to gtk/bin, gtk/lib and gtk/share. It finds its own data by walking up to the nearest folder
+    called "bin", so any other layout breaks as soon as the program runs from somewhere like bin/Debug.
+  -->
+  <Target Name="FindGtkFiles">
+    <PropertyGroup>
+      <GtkUnused>$(GtkDir)/**/icon-theme.cache;$(GtkDir)/share/icons/Adwaita/512x512/**;$(GtkDir)/share/icons/Adwaita/256x256/**;$(GtkDir)/share/icons/Adwaita/96x96/**;$(GtkDir)/share/icons/Adwaita/64x64/**;$(GtkDir)/share/icons/Adwaita/cursors/**;$(GtkDir)/share/gtksourceview-*/**;$(GtkDir)/lib/girepository-1.0/**;$(GtkDir)/lib/libpeas-1.0/**</GtkUnused>
+    </PropertyGroup>
+    <ItemGroup>
+      <GtkBin Include="$(GtkDir)/*.dll;$(GtkDir)/gspawn-*.exe"
+              Exclude="$(GtkDir)/*mm-*.dll;$(GtkDir)/libglibmm_*;$(GtkDir)/libgtksourceview*;$(GtkDir)/libpeas*" />
+      <!-- One wildcard from the top, so that RecursiveDir keeps the lib/ and share/ prefixes. -->
+      <GtkData Include="$(GtkDir)/**" Exclude="$(GtkDir)/*;$(GtkDir)/gtk3-runtime/**;$(GtkUnused)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CopyGtkToOutput" AfterTargets="Build" DependsOnTargets="FindGtkFiles" Condition="$(TargetFramework.Contains('windows'))">
+    <Copy SourceFiles="@(GtkBin)" DestinationFolder="$(OutDir)gtk/bin" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(GtkData)" DestinationFiles="@(GtkData->'$(OutDir)gtk/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyGtkToPublish" AfterTargets="Publish" DependsOnTargets="FindGtkFiles" Condition="$(TargetFramework.Contains('windows'))">
+    <Copy SourceFiles="@(GtkBin)" DestinationFolder="$(PublishDir)gtk/bin" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(GtkData)" DestinationFiles="@(GtkData->'$(PublishDir)gtk/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
