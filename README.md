@@ -45,6 +45,12 @@ Please keep changes focused, and include a short description of how they were te
 
 ---
 
+### Special Thanks
+
+Special thanks to @goncermor for the idea and for testing.
+
+---
+
 ## License
 
 HP20 Desktop is released under the **GNU General Public License v3.0 (GPLv3)**.
