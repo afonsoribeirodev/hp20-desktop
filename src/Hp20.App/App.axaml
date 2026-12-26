@@ -6,16 +6,12 @@
   <Application.Styles>
     <FluentTheme DensityStyle="Compact" />
 
-    <!-- A titled frame around related controls. -->
     <Style Selector="HeaderedContentControl.group">
       <Setter Property="Template">
         <ControlTemplate>
-          <StackPanel Spacing="4">
+          <StackPanel Spacing="8">
             <TextBlock Text="{TemplateBinding Header}" FontWeight="SemiBold" />
-            <Border BorderThickness="1" CornerRadius="3" Padding="8"
-                    BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
-              <ContentPresenter Content="{TemplateBinding Content}" />
-            </Border>
+            <ContentPresenter Content="{TemplateBinding Content}" />
           </StackPanel>
         </ControlTemplate>
       </Setter>

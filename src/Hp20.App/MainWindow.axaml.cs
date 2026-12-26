@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Hp20.Core;
@@ -14,12 +15,6 @@ public sealed partial class MainWindow : Window
     private static readonly IBrush InfoBrush = new SolidColorBrush(Color.FromArgb(0x38, 0x29, 0x82, 0xE3));
     private static readonly IBrush WarningBrush = new SolidColorBrush(Color.FromArgb(0x50, 0xE0, 0x7A, 0x10));
 
-    private sealed record DeviceItem(DiscoveredDevice Device)
-    {
-        public bool LooksRight => Device.Name.Contains("HP20", StringComparison.OrdinalIgnoreCase);
-        public override string ToString() => Device.Rssi is { } rssi ? $"{Device.Name}  ({rssi} dBm)" : Device.Name;
-    }
-
     private sealed record TimeWindowItem(int Seconds, string Label)
     {
         public override string ToString() => Label;
@@ -28,16 +23,21 @@ public sealed partial class MainWindow : Window
     private readonly IBluetooth _bluetooth;
     private readonly History _history = new();
     private readonly TargetAlarm _alarm = new();
-    private readonly ObservableCollection<DeviceItem> _devices = [];
+    private readonly List<DeviceItem> _found = [];
+    private readonly ObservableCollection<DeviceItem> _shown = [];
 
     private readonly Button[] _presetButtons, _presetWrite;
     private readonly TextBlock[] _presetLabels;
     private readonly NumericUpDown[] _presetValues, _reflowTemperature, _reflowSeconds;
 
     private Hp20Client? _client;
-    private CancellationTokenSource? _scan;
+    private CancellationTokenSource _search = new();
+    private CancellationTokenSource? _connecting;
+    private Task _searching = Task.CompletedTask;
+    private string? _searchError;
+    private string? _connectingTo;
+    private bool _showOthers;
     private Status? _status;
-    private bool _connecting;
     private bool _closing;
     // The HP20 whose connection was lost, to connect again as soon as it shows up.
     private string? _lostDevice;
@@ -57,7 +57,7 @@ public sealed partial class MainWindow : Window
         _reflowTemperature = [PreheatTemperature, SoakTemperature, ReflowTemperature, CoolingTemperature];
         _reflowSeconds = [PreheatSeconds, SoakSeconds, ReflowSeconds, CoolingSeconds];
 
-        DeviceList.ItemsSource = _devices;
+        DeviceList.ItemsSource = _shown;
         DeviceName.MaxLength = Limits.NameLength;
         Chart.History = _history;
         SetRange(CurrentTarget, Limits.Temperature(false));
@@ -69,25 +69,15 @@ public sealed partial class MainWindow : Window
         }
 
         ConnectEvents();
+        ClearChart.IsEnabled = false;
         ShowStatus(null);
-        UpdateConnection();
-        Opened += (_, _) => _ = ScanAsync();
+        UpdateSearch();
+        Opened += (_, _) => StartSearch();
     }
 
     private void ConnectEvents()
     {
-        DeviceList.SelectionChanged += (_, _) => UpdateConnection();
-        ScanButton.Click += (_, _) =>
-        {
-            if (_scan != null) _scan.Cancel();
-            else _ = ScanAsync();
-        };
-        ConnectButton.Click += async (_, _) =>
-        {
-            _lostDevice = null;
-            if (_client != null) await DisconnectAsync(T("Disconnected.", "Ligação terminada."));
-            else await ConnectAsync();
-        };
+        DisconnectButton.Click += async (_, _) => await DisconnectAsync("");
         AlertClose.Click += (_, _) => HideAlert();
 
         for (var i = 0; i < 4; i++)
@@ -104,6 +94,7 @@ public sealed partial class MainWindow : Window
         WriteName.Click += async (_, _) => await SendAsync(async (client, _) =>
         {
             await client.SetNameAsync(DeviceName.Text ?? "");
+            ConnectedName.Text = DeviceName.Text;
             return T("Name written.", "Nome gravado.");
         });
 
@@ -120,12 +111,12 @@ public sealed partial class MainWindow : Window
                 Chart.VisibleSeconds = window.Seconds;
             Chart.InvalidateVisual();
         };
-        ShowPower.IsCheckedChanged += (_, _) =>
+        ClearChart.Click += (_, _) =>
         {
-            Chart.ShowPower = ShowPower.IsChecked == true;
+            _history.Clear();
+            ClearChart.IsEnabled = false;
             Chart.InvalidateVisual();
         };
-        ClearChart.Click += (_, _) => { _history.Clear(); Chart.InvalidateVisual(); };
     }
 
     protected override async void OnClosing(WindowClosingEventArgs e)
@@ -137,12 +128,13 @@ public sealed partial class MainWindow : Window
         _closing = true;
         e.Cancel = true;
         Hide();
-        _scan?.Cancel();
+        _connecting?.Cancel();
+        await StopSearchAsync();
+        while (_connectingTo != null)
+            await Task.Delay(50);
         await DisconnectAsync("");
         Close();
     }
-
-    // ---- Number boxes ----
 
     private static void SetRange(NumericUpDown box, Core.Range range) => (box.Minimum, box.Maximum) = (range.Min, range.Max);
 
@@ -151,77 +143,139 @@ public sealed partial class MainWindow : Window
         ? (int)Math.Round(value)
         : throw new Hp20Exception(T("there is an empty value.", "há um valor por preencher."));
 
-    // ---- Connection ----
-
-    private async Task ScanAsync()
+    private void StartSearch()
     {
-        using var scan = _scan = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        _devices.Clear();
-        Message.Text = T("Scanning…", "A procurar…");
-        UpdateConnection();
-        try
+        _found.Clear();
+        _shown.Clear();
+        _showOthers = false;
+        _searchError = null;
+        _search = new CancellationTokenSource();
+        _searching = SearchAsync(_search.Token);
+        _ = ShowOthersLaterAsync(_search.Token);
+        UpdateSearch();
+    }
+
+    private async Task StopSearchAsync()
+    {
+        _search.Cancel();
+        // The adapter should be done searching before it connects, but must not hold everything up.
+        await Task.WhenAny(_searching, Task.Delay(3000));
+    }
+
+    /// <summary>Searches in rounds, so that devices that went away leave the list.</summary>
+    private async Task SearchAsync(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
         {
-            await _bluetooth.ScanAsync(d => Dispatcher.UIThread.Post(() => AddDevice(d)), scan.Token);
-            if (_client == null && !_connecting)
-                Message.Text = _devices.Count > 0
-                    ? T("Choose the HP20 and press Connect.", "Escolhe o HP20 e carrega em Ligar.")
-                    : T("Nothing found. Turn Bluetooth on in the HP20 and close the phone app.",
-                        "Não encontrei nada. Liga o Bluetooth no HP20 e fecha a app do telemóvel.");
-        }
-        catch (Exception e)
-        {
-            Message.Text = e.Message;
-        }
-        finally
-        {
-            _scan = null;
-            UpdateConnection();
+            foreach (var item in _found)
+                item.Seen = false;
+            try
+            {
+                using var round = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                round.CancelAfter(TimeSpan.FromSeconds(15));
+                await _bluetooth.ScanAsync(d => Dispatcher.UIThread.Post(() => AddDevice(d, stop)), round.Token);
+                _searchError = null;
+            }
+            catch (Exception e) when (!stop.IsCancellationRequested)
+            {
+                _searchError = e.Message;
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            if (stop.IsCancellationRequested)
+                return;
+            _found.RemoveAll(d => !d.Seen);
+            UpdateSearch();
+            await Task.Delay(1000, stop).ContinueWith(_ => { }, TaskScheduler.Default);
         }
     }
 
-    private void AddDevice(DiscoveredDevice device)
+    private async Task ShowOthersLaterAsync(CancellationToken stop)
     {
-        if (_devices.Any(d => d.Device.Id == device.Id))
+        await Task.Delay(6000);
+        if (stop.IsCancellationRequested)
             return;
-        var item = new DeviceItem(device);
-        _devices.Add(item);
-        if (DeviceList.SelectedItem is not DeviceItem selected || item.LooksRight && !selected.LooksRight)
-            DeviceList.SelectedItem = item;
-        if (device.Id == _lostDevice && _client == null && !_connecting)
-        {
-            _lostDevice = null;
-            DeviceList.SelectedItem = item;
-            _ = ConnectAsync();
-        }
+        _showOthers = true;
+        UpdateSearch();
     }
 
-    private async Task ConnectAsync()
+    private void AddDevice(DiscoveredDevice device, CancellationToken stop)
     {
-        if (DeviceList.SelectedItem is not DeviceItem { Device: var device })
+        if (stop.IsCancellationRequested)
             return;
-        _connecting = true;
-        _scan?.Cancel();
-        UpdateConnection();
-        Message.Text = T("Connecting to ", "A ligar a ") + device.Name + "…";
+        _searchError = null;
+        if (_found.Find(d => d.Device.Id == device.Id) is { } known)
+            known.Update(device);
+        else
+            _found.Add(new DeviceItem(device));
+        UpdateSearch();
+        if (device.Id == _lostDevice)
+            _ = ConnectAsync(device);
+    }
+
+    private void OnDeviceClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: DeviceItem item })
+            return;
+        _lostDevice = null;
+        _ = ConnectAsync(item.Device);
+    }
+
+    /// <summary>
+    /// Lists the HP20s only. The name can be changed in the device, so if none shows up the others are listed too.
+    /// </summary>
+    private void UpdateSearch()
+    {
+        var hp20 = _found.Any(d => d.IsHp20);
+        var wanted = _found.Where(d => hp20 ? d.IsHp20 : _showOthers).ToList();
+        foreach (var item in _shown.Except(wanted).ToList())
+            _shown.Remove(item);
+        foreach (var item in wanted.Except(_shown).ToList())
+            _shown.Add(item);
+
+        SearchTitle.Text = hp20 ? T("HP20s nearby", "HP20 disponíveis") : T("Devices nearby", "Dispositivos disponíveis");
+        SearchHint.Text = _connectingTo != null ? T("Connecting to ", "A ligar a ") + _connectingTo + "…"
+            : _searchError ?? (wanted.Count == 0
+                ? T("Searching… Turn Bluetooth on in the HP20 and close the phone app.",
+                    "A procurar… Liga o Bluetooth no HP20 e fecha a app do telemóvel.")
+                : hp20 ? "" : T("No HP20 found. If you changed its name, it may be one of these.",
+                    "Não apareceu nenhum HP20. Se lhe mudaste o nome, pode ser um destes."));
+        SearchHint.IsVisible = SearchHint.Text.Length > 0;
+        DeviceList.IsEnabled = _connectingTo == null;
+        SearchPanel.IsVisible = _client == null;
+        DevicePanel.IsVisible = _client != null;
+    }
+
+    private async Task ConnectAsync(DiscoveredDevice device)
+    {
+        if (_client != null || _connectingTo != null || _closing)
+            return;
+        _connectingTo = device.Name;
+        Message.Text = "";
+        UpdateSearch();
         Hp20Client? client = null;
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await StopSearchAsync();
+            using var timeout = _connecting = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             client = new Hp20Client(await _bluetooth.ConnectAsync(device, timeout.Token));
             await client.IdentifyAsync();
+            timeout.Token.ThrowIfCancellationRequested();
             var opened = client;
             client.Disconnected += () => Dispatcher.UIThread.Post(async () =>
             {
                 if (_client != opened)
                     return;
                 AlertLost();
-                await DisconnectAsync(T("Connection lost.", "Perdeu-se a ligação."));
                 _lostDevice = device.Id;
-                _ = ScanAsync();
+                await DisconnectAsync(T("Connection lost. Trying to connect again.", "Perdeu-se a ligação. A tentar ligar outra vez."));
             });
             _client = client;
+            _lostDevice = null;
+            ConnectedName.Text = device.Name;
             HideAlert();
-            Message.Text = T("Connected to ", "Ligado a ") + device.Name + ".";
             _ = PollAsync(client);
         }
         catch (Exception e)
@@ -232,9 +286,12 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            _connecting = false;
-            UpdateConnection();
+            _connecting = null;
+            _connectingTo = null;
         }
+        if (_client == null && !_closing)
+            StartSearch();
+        UpdateSearch();
     }
 
     private async Task DisconnectAsync(string message)
@@ -243,23 +300,12 @@ public sealed partial class MainWindow : Window
             return;
         _client = null;
         ShowStatus(null);
-        UpdateConnection();
         Message.Text = message;
         try { await client.DisposeAsync(); }
         catch (Exception e) { Console.Error.WriteLine(e); }
+        if (!_closing)
+            StartSearch();
     }
-
-    private void UpdateConnection()
-    {
-        var idle = _client == null && !_connecting;
-        ScanButton.Content = _scan != null ? T("Stop", "Parar") : T("Scan", "Procurar");
-        ScanButton.IsEnabled = idle;
-        DeviceList.IsEnabled = idle;
-        ConnectButton.Content = _client != null ? T("Disconnect", "Terminar ligação") : T("Connect", "Ligar");
-        ConnectButton.IsEnabled = _client != null || idle && DeviceList.SelectedItem != null;
-    }
-
-    // ---- Polling ----
 
     private async Task PollAsync(Hp20Client client)
     {
@@ -317,8 +363,8 @@ public sealed partial class MainWindow : Window
     {
         var targetChanged = s?.TargetTemperature != _status?.TargetTemperature;
         _status = s;
-        TemperatureValue.Text = s == null ? "--" : $"{s.Temperature} {s.Unit}";
-        TargetValue.Text = s is { HasTarget: true } ? $"{s.TargetTemperature} {s.Unit}" : "-";
+        TemperatureValue.Text = s == null ? "--" : $"{s.Temperature}";
+        TargetValue.Text = s == null ? "" : s.HasTarget ? $" / {s.TargetTemperature} {s.Unit}" : $" {s.Unit}";
         PowerValue.Text = s == null ? "-" : $"{s.HeatingPower} W";
         TimerValue.Text = s?.Timer ?? "-";
         SupplyValue.Text = s == null ? "-" : $"{s.SupplyPower} W, {s.InputVoltage:0.0} V";
@@ -343,9 +389,10 @@ public sealed partial class MainWindow : Window
         {
             _presetLabels[i].Text = (repair ? RepairNames : PresetNames)[i];
             _presetButtons[i].IsEnabled = s != null;
+            _presetButtons[i].Classes.Set("accent", s is { HasPresets: true } && s.Stage == i);
         }
         CurrentTarget.IsEnabled = SetTarget.IsEnabled = s is { HasPresets: true };
-        Settings.IsEnabled = s != null;
+        DeviceSettings.IsEnabled = ReflowSettings.IsEnabled = s != null;
         // Follow changes made elsewhere, but not while the user is typing a new value.
         if (s is { HasPresets: true } && targetChanged && !CurrentTarget.IsKeyboardFocusWithin)
             CurrentTarget.Value = s.TargetTemperature;
@@ -358,14 +405,12 @@ public sealed partial class MainWindow : Window
             return;
         }
         _history.Add(new Sample(DateTime.Now, s.Temperature, s.HasTarget ? s.TargetTemperature : null, s.HeatingPower, s.Unit));
+        ClearChart.IsEnabled = true;
         Chart.InvalidateVisual();
         if (_alarm.Update(s) && WarnAtTarget.IsChecked == true)
             Alert(InfoBrush, T($"Target reached: {s.TargetTemperature} {s.Unit}.", $"Chegou à temperatura: {s.TargetTemperature} {s.Unit}."), 2);
     }
 
-    // ---- Alerts ----
-
-    /// <summary>Losing sight of a plate that is still heating is worth more than a line at the bottom.</summary>
     private void AlertLost()
     {
         if (_status is { HasTarget: true } s)
@@ -383,8 +428,6 @@ public sealed partial class MainWindow : Window
     }
 
     private void HideAlert() => AlertBar.IsVisible = false;
-
-    // ---- Values from the device ----
 
     private async Task LoadPresetsAsync(Hp20Client client, Status status)
     {
@@ -431,8 +474,6 @@ public sealed partial class MainWindow : Window
 
     private ReflowProfile ReflowFromTable() => ReflowProfile.FromStages([.. Enumerable.Range(0, 4)
         .Select(i => new ReflowStage(Read(_reflowTemperature[i]), Read(_reflowSeconds[i])))]);
-
-    // ---- Commands ----
 
     private async Task SendAsync(Func<Hp20Client, Status, Task<string>> action)
     {

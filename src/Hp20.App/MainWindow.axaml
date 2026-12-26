@@ -8,14 +8,7 @@
   </Window.Resources>
 
   <DockPanel Margin="8">
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-      <TextBlock Text="{app:T 'Device:', 'Dispositivo:'}" />
-      <ComboBox x:Name="DeviceList" Grid.Column="1" HorizontalAlignment="Stretch" />
-      <Button x:Name="ScanButton" Grid.Column="2" />
-      <Button x:Name="ConnectButton" Grid.Column="3" />
-    </Grid>
-
-    <Border x:Name="AlertBar" DockPanel.Dock="Top" IsVisible="False" Margin="0,8,0,0" Padding="10,6" CornerRadius="3">
+    <Border x:Name="AlertBar" DockPanel.Dock="Top" IsVisible="False" Margin="0,0,0,8" Padding="10,6" CornerRadius="3">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock x:Name="AlertText" TextWrapping="Wrap" />
         <Button x:Name="AlertClose" Grid.Column="1" Content="✕" ToolTip.Tip="{app:T 'Close', 'Fechar'}" />
@@ -24,102 +17,120 @@
 
     <TextBlock x:Name="Message" DockPanel.Dock="Bottom" Margin="0,8,0,0" TextTrimming="CharacterEllipsis" />
 
-    <TabControl x:Name="Tabs" Margin="0,8,0,0">
+    <TabControl x:Name="Tabs">
       <TabItem Header="Monitor">
-        <Grid ColumnDefinitions="250,*" ColumnSpacing="12" Margin="0,8,0,0">
-          <ScrollViewer>
-            <StackPanel Spacing="8">
-              <HeaderedContentControl Classes="group" Header="{app:T 'Readings', 'Leituras'}">
-                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
-                  <TextBlock x:Name="TemperatureValue" Grid.ColumnSpan="2" FontSize="40" FontWeight="Bold" HorizontalAlignment="Center" />
-                  <TextBlock Grid.Row="1" Text="{app:T 'Target', 'Alvo'}" />
-                  <TextBlock Grid.Row="1" Grid.Column="1" x:Name="TargetValue" Classes="value" />
-                  <TextBlock Grid.Row="2" Text="{app:T 'Heating power', 'Potência'}" />
-                  <TextBlock Grid.Row="2" Grid.Column="1" x:Name="PowerValue" Classes="value" />
-                  <TextBlock Grid.Row="3" Text="{app:T 'Time', 'Tempo'}" />
-                  <TextBlock Grid.Row="3" Grid.Column="1" x:Name="TimerValue" Classes="value" />
-                  <TextBlock Grid.Row="4" Text="{app:T 'Mode', 'Modo'}" />
-                  <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ModeValue" Classes="value" />
-                  <TextBlock Grid.Row="5" Text="{app:T 'Supply', 'Fonte'}" />
-                  <TextBlock Grid.Row="5" Grid.Column="1" x:Name="SupplyValue" Classes="value" />
-                  <TextBlock Grid.Row="6" Text="{app:T 'Fan', 'Ventoinha'}" />
-                  <TextBlock Grid.Row="6" Grid.Column="1" x:Name="FanValue" Classes="value" />
-                  <TextBlock Grid.Row="7" Text="{app:T 'Plate', 'Placa'}" />
-                  <TextBlock Grid.Row="7" Grid.Column="1" x:Name="PlateValue" Classes="value" />
-                </Grid>
-              </HeaderedContentControl>
-              <HeaderedContentControl Classes="group" Header="{app:T 'Presets', 'Predefinições'}">
-                <StackPanel Spacing="6" TextBlock.TextAlignment="Center">
-                  <UniformGrid Columns="3" ColumnSpacing="6">
-                    <Button x:Name="Preset1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                    <Button x:Name="Preset2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                    <Button x:Name="Preset3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                  </UniformGrid>
-                  <Button x:Name="Preset4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                </StackPanel>
-              </HeaderedContentControl>
-              <HeaderedContentControl Classes="group" Header="{app:T 'Current target', 'Alvo atual'}">
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                  <NumericUpDown x:Name="CurrentTarget" />
-                  <TextBlock Grid.Column="1" Text="{DynamicResource Unit}" />
-                  <Button x:Name="SetTarget" Grid.Column="2" Content="{app:T 'Set', 'Aplicar'}" />
-                </Grid>
-              </HeaderedContentControl>
-              <TextBlock TextWrapping="Wrap"
-                         Text="{app:T 'To turn the heater off, use the HP20 itself.', 'Para desligar o aquecimento, usa o próprio HP20.'}" />
+        <Grid ColumnDefinitions="240,*" ColumnSpacing="20" Margin="0,12,0,0">
+
+          <DockPanel x:Name="SearchPanel">
+            <TextBlock x:Name="SearchTitle" DockPanel.Dock="Top" FontWeight="SemiBold" />
+            <TextBlock x:Name="SearchHint" DockPanel.Dock="Top" Margin="0,6,0,0" TextWrapping="Wrap" />
+            <ScrollViewer Margin="0,8,0,0">
+              <ItemsControl x:Name="DeviceList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="app:DeviceItem">
+                    <Button Click="OnDeviceClick" Margin="0,0,0,4" Padding="10,8"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Signal}" Opacity="0.6" />
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </DockPanel>
+
+          <ScrollViewer x:Name="DevicePanel">
+            <StackPanel Spacing="14">
+              <DockPanel>
+                <Button x:Name="DisconnectButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{app:T 'Disconnect', 'Terminar ligação'}" />
+                <TextBlock x:Name="ConnectedName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock x:Name="TemperatureValue" FontSize="46" FontWeight="SemiBold" />
+                <TextBlock x:Name="TargetValue" FontSize="22" VerticalAlignment="Bottom" Margin="0,0,0,8" />
+              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Grid.Row="0" Text="{app:T 'Heating power', 'Potência'}" />
+                <TextBlock x:Name="PowerValue" Grid.Row="0" Grid.Column="1" Classes="value" />
+                <TextBlock Grid.Row="1" Text="{app:T 'Time', 'Tempo'}" />
+                <TextBlock x:Name="TimerValue" Grid.Row="1" Grid.Column="1" Classes="value" />
+                <TextBlock Grid.Row="2" Text="{app:T 'Mode', 'Modo'}" />
+                <TextBlock x:Name="ModeValue" Grid.Row="2" Grid.Column="1" Classes="value" />
+                <TextBlock Grid.Row="3" Text="{app:T 'Supply', 'Fonte'}" />
+                <TextBlock x:Name="SupplyValue" Grid.Row="3" Grid.Column="1" Classes="value" />
+                <TextBlock Grid.Row="4" Text="{app:T 'Fan', 'Ventoinha'}" />
+                <TextBlock x:Name="FanValue" Grid.Row="4" Grid.Column="1" Classes="value" />
+                <TextBlock Grid.Row="5" Text="{app:T 'Plate', 'Placa'}" />
+                <TextBlock x:Name="PlateValue" Grid.Row="5" Grid.Column="1" Classes="value" />
+              </Grid>
+              <StackPanel Spacing="6" TextBlock.TextAlignment="Center">
+                <UniformGrid Columns="3" ColumnSpacing="6">
+                  <Button x:Name="Preset1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                  <Button x:Name="Preset2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                  <Button x:Name="Preset3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </UniformGrid>
+                <Button x:Name="Preset4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <NumericUpDown x:Name="CurrentTarget" />
+                <TextBlock Grid.Column="1" Text="{DynamicResource Unit}" />
+                <Button x:Name="SetTarget" Grid.Column="2" Content="{app:T 'Set', 'Aplicar'}" />
+              </Grid>
+              <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                         Text="{app:T 'The heater can only be turned off on the HP20.', 'O aquecimento só se desliga no HP20.'}" />
             </StackPanel>
           </ScrollViewer>
 
-          <DockPanel Grid.Column="1">
-            <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,6,0,0">
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <ComboBox x:Name="TimeWindow" />
-                <CheckBox x:Name="ShowPower" Content="{app:T 'Show power', 'Mostrar potência'}" IsChecked="True" />
-                <CheckBox x:Name="WarnAtTarget" Content="{app:T 'Warn at target', 'Avisar no alvo'}" IsChecked="True" />
-              </StackPanel>
-              <Button x:Name="ClearChart" DockPanel.Dock="Right" Content="{app:T 'Clear', 'Limpar'}" />
-            </DockPanel>
-            <app:Chart x:Name="Chart" />
-          </DockPanel>
+          <app:Chart x:Name="Chart" Grid.Column="1" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,14,0"
+                      HorizontalAlignment="Right" VerticalAlignment="Top">
+            <ComboBox x:Name="TimeWindow" />
+            <Button x:Name="ClearChart" Content="{app:T 'Clear', 'Limpar'}" ToolTip.Tip="{app:T 'Start the chart again', 'Recomeçar o gráfico'}" />
+          </StackPanel>
         </Grid>
       </TabItem>
 
       <TabItem Header="{app:T 'Settings', 'Definições'}">
         <ScrollViewer HorizontalScrollBarVisibility="Auto">
-          <StackPanel x:Name="Settings" Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
-            <StackPanel Spacing="8">
-              <HeaderedContentControl Classes="group" Header="{app:T 'Preset temperatures', 'Temperaturas predefinidas'}">
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-                  <TextBlock x:Name="PresetLabel1" Grid.Row="0" Text="T1" />
-                  <NumericUpDown x:Name="PresetValue1" Grid.Row="0" Grid.Column="1" />
-                  <TextBlock x:Name="PresetUnit1" Grid.Row="0" Grid.Column="2" Text="{DynamicResource Unit}" />
-                  <Button x:Name="PresetWrite1" Grid.Row="0" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
-                  <TextBlock x:Name="PresetLabel2" Grid.Row="1" Text="T2" />
-                  <NumericUpDown x:Name="PresetValue2" Grid.Row="1" Grid.Column="1" />
-                  <TextBlock x:Name="PresetUnit2" Grid.Row="1" Grid.Column="2" Text="{DynamicResource Unit}" />
-                  <Button x:Name="PresetWrite2" Grid.Row="1" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
-                  <TextBlock x:Name="PresetLabel3" Grid.Row="2" Text="T3" />
-                  <NumericUpDown x:Name="PresetValue3" Grid.Row="2" Grid.Column="1" />
-                  <TextBlock x:Name="PresetUnit3" Grid.Row="2" Grid.Column="2" Text="{DynamicResource Unit}" />
-                  <Button x:Name="PresetWrite3" Grid.Row="2" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
-                  <TextBlock x:Name="PresetLabel4" Grid.Row="3" Text="T4" />
-                  <NumericUpDown x:Name="PresetValue4" Grid.Row="3" Grid.Column="1" />
-                  <TextBlock x:Name="PresetUnit4" Grid.Row="3" Grid.Column="2" Text="{DynamicResource Unit}" />
-                  <Button x:Name="PresetWrite4" Grid.Row="3" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
-                </Grid>
-              </HeaderedContentControl>
-              <HeaderedContentControl Classes="group" Header="{app:T 'Device', 'Dispositivo'}">
-                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-                  <TextBlock Text="{app:T 'Bluetooth name', 'Nome Bluetooth'}" />
-                  <TextBox x:Name="DeviceName" Grid.Column="1" MinWidth="90" />
-                  <Button x:Name="WriteName" Grid.Column="2" Content="{app:T 'Write', 'Gravar'}" />
-                  <TextBlock Grid.Row="1" Text="{app:T 'Version', 'Versão'}" />
-                  <SelectableTextBlock x:Name="VersionValue" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="-" />
-                </Grid>
-              </HeaderedContentControl>
+          <StackPanel Orientation="Horizontal" Spacing="40" Margin="0,12,0,0">
+            <StackPanel Spacing="20">
+              <StackPanel x:Name="DeviceSettings" Spacing="20">
+                <HeaderedContentControl Classes="group" Header="{app:T 'Preset temperatures', 'Temperaturas predefinidas'}">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                    <TextBlock x:Name="PresetLabel1" Grid.Row="0" Text="T1" />
+                    <NumericUpDown x:Name="PresetValue1" Grid.Row="0" Grid.Column="1" />
+                    <TextBlock x:Name="PresetUnit1" Grid.Row="0" Grid.Column="2" Text="{DynamicResource Unit}" />
+                    <Button x:Name="PresetWrite1" Grid.Row="0" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
+                    <TextBlock x:Name="PresetLabel2" Grid.Row="1" Text="T2" />
+                    <NumericUpDown x:Name="PresetValue2" Grid.Row="1" Grid.Column="1" />
+                    <TextBlock x:Name="PresetUnit2" Grid.Row="1" Grid.Column="2" Text="{DynamicResource Unit}" />
+                    <Button x:Name="PresetWrite2" Grid.Row="1" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
+                    <TextBlock x:Name="PresetLabel3" Grid.Row="2" Text="T3" />
+                    <NumericUpDown x:Name="PresetValue3" Grid.Row="2" Grid.Column="1" />
+                    <TextBlock x:Name="PresetUnit3" Grid.Row="2" Grid.Column="2" Text="{DynamicResource Unit}" />
+                    <Button x:Name="PresetWrite3" Grid.Row="2" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
+                    <TextBlock x:Name="PresetLabel4" Grid.Row="3" Text="T4" />
+                    <NumericUpDown x:Name="PresetValue4" Grid.Row="3" Grid.Column="1" />
+                    <TextBlock x:Name="PresetUnit4" Grid.Row="3" Grid.Column="2" Text="{DynamicResource Unit}" />
+                    <Button x:Name="PresetWrite4" Grid.Row="3" Grid.Column="3" Content="{app:T 'Write', 'Gravar'}" />
+                  </Grid>
+                </HeaderedContentControl>
+                <HeaderedContentControl Classes="group" Header="{app:T 'Device', 'Dispositivo'}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                    <TextBlock Text="{app:T 'Bluetooth name', 'Nome Bluetooth'}" />
+                    <TextBox x:Name="DeviceName" Grid.Column="1" MinWidth="90" />
+                    <Button x:Name="WriteName" Grid.Column="2" Content="{app:T 'Write', 'Gravar'}" />
+                    <TextBlock Grid.Row="1" Text="{app:T 'Version', 'Versão'}" />
+                    <SelectableTextBlock x:Name="VersionValue" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="-" />
+                  </Grid>
+                </HeaderedContentControl>
+              </StackPanel>
+              <CheckBox x:Name="WarnAtTarget" Content="{app:T 'Warn when the target is reached', 'Avisar ao chegar à temperatura'}" />
             </StackPanel>
 
-            <HeaderedContentControl Classes="group" VerticalAlignment="Top" Header="{app:T 'Reflow profile', 'Perfil de refusão'}">
+            <HeaderedContentControl x:Name="ReflowSettings" Classes="group" VerticalAlignment="Top" Header="{app:T 'Reflow profile', 'Perfil de refusão'}">
               <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
                   <TextBlock Grid.Column="1" Text="{app:T 'Temperature', 'Temperatura'}" />

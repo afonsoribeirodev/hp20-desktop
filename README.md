@@ -9,11 +9,12 @@ The official app only exists for Android. This one talks to the plate with the s
 
 ## What it does
 
+- Finds the HP20s nearby and lists them; click one to connect
 - Live temperature, target, power, timer, input voltage, fan and plate status
 - Chart of temperature and power
 - Select presets and change the current target
 - Edit the preset temperatures, the reflow profile and the Bluetooth name
-- Warning with sound when the target is reached, or when contact is lost while heating
+- Warning with sound when contact is lost while heating and, if turned on in the settings, when the target is reached
 - Connects again by itself if the connection is lost
 
 **It cannot turn the heater off.** The protocol has no known command for that, and closing the app leaves the plate as

@@ -13,15 +13,13 @@ public sealed class Chart : Control
 {
     private static readonly IBrush Red = new SolidColorBrush(Color.FromRgb(212, 48, 48)).ToImmutable();
     private static readonly IBrush Blue = new SolidColorBrush(Color.FromRgb(41, 130, 227)).ToImmutable();
-    private const int Left = 44, Right = 14, Top = 26, Bottom = 24;
+    private const int Left = 44, Right = 14, Top = 34, Bottom = 24;
 
     private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(5);
 
     private double? _pointer;
 
     public History History { get; set; } = new();
-
-    public bool ShowPower { get; set; } = true;
 
     /// <summary>Visible time in seconds, or 0 for everything.</summary>
     public int VisibleSeconds { get; set; } = 300;
@@ -71,7 +69,7 @@ public sealed class Chart : Control
 
         var max = 50.0;
         foreach (var s in visible)
-            max = Math.Max(max, Math.Max(Math.Max(s.Temperature, s.Target ?? 0), ShowPower ? s.Power : 0));
+            max = Math.Max(max, Math.Max(Math.Max(s.Temperature, s.Target ?? 0), s.Power));
         var step = NiceStep(max * 1.05 / 5);
         max = Math.Ceiling(max * 1.05 / step) * step;
 
@@ -100,8 +98,7 @@ public sealed class Chart : Control
         var stride = Math.Max(1, visible.Count / (int)plotW);
         Series(dc, visible, stride, new Pen(Red, 1, new DashStyle([5, 4], 0)), s => s.Target, X, Y);
         Series(dc, visible, stride, new Pen(Red, 2), s => s.Temperature, X, Y);
-        if (ShowPower)
-            Series(dc, visible, stride, new Pen(Blue, 1.5), s => s.Power, X, Y);
+        Series(dc, visible, stride, new Pen(Blue, 1.5), s => s.Power, X, Y);
 
         if (visible.Count == 0)
             return;
@@ -121,13 +118,12 @@ public sealed class Chart : Control
         void Item(string value, IBrush brush)
         {
             var label = Label(value, 12, brush);
-            dc.DrawText(label, new Point(x, Top - 6 - label.Height));
+            dc.DrawText(label, new Point(x, Top - 10 - label.Height));
             x += label.Width + 16;
         }
         Item(clock, text);
-        Item($"{s.Temperature} {s.Unit}" + (s.Target is { } t ? $"  (→ {t} {s.Unit})" : ""), Red);
-        if (ShowPower)
-            Item($"{s.Power} W", Blue);
+        Item(s.Target is { } t ? $"{s.Temperature} / {t} {s.Unit}" : $"{s.Temperature} {s.Unit}", Red);
+        Item($"{s.Power} W", Blue);
     }
 
     private static void Series(DrawingContext dc, List<Sample> samples, int stride, IPen pen,
