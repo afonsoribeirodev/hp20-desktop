@@ -1,4 +1,4 @@
-# HP20 Desktop
+# HP20 Desktop app
 
 <img src="repo/assets/hp20.png" alt="HP20 Desktop" width="240">
 
