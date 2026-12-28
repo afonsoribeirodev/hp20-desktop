@@ -47,7 +47,7 @@ Please keep changes focused, and include a short description of how they were te
 
 ### Special Thanks
 
-Special thanks to @goncermor for the idea and for testing.
+Special thanks to [@goncermor](https://github.com/goncermor) for the idea and for testing.
 
 ---
 
